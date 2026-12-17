@@ -1,0 +1,196 @@
+// Local, single-operator Edit Mini. Run from the pinned Edit checkout under its tsx loader.
+import { existsSync, readFileSync, realpathSync, lstatSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve, relative, basename } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { isDeepStrictEqual } from 'node:util'
+import { pathToFileURL } from 'node:url'
+import { plan, expand, requireThat as check, sha, fingerprint } from './plan.mjs'
+
+export const revisions=['e88fed26bf661948c65c8003d1d0b2a7db0be77f','789602ce5cf4011de551280c3127ab01a9458460']
+export const load=path=>import(pathToFileURL(resolve(path+'.ts')))
+export const video=path=>load('apps/server/src/video/'+path)
+export const read=file=>JSON.parse(readFileSync(file,'utf8'))
+export const envForTools=()=>({PATH:process.env.PATH,HOME:process.env.HOME,TMPDIR:process.env.TMPDIR})
+export function immutable(file,value) {
+  const data=JSON.stringify(value,null,2)+'\n'
+  try { writeFileSync(file,data,{flag:'wx',mode:0o600,flush:true}) }
+  catch(e) {
+    if(e.code!=='EEXIST') throw e
+    check(realpathSync(file)===file && readFileSync(file,'utf8')===data,'changed: '+file)
+  }
+}
+export function privateDir(dir) {
+  const stat=lstatSync(dir)
+  check(stat.isDirectory() && stat.uid===process.getuid() && !(stat.mode&0o077) && realpathSync(dir)===dir,'private directory required')
+}
+export function validateRoute(route,draft) {
+  const config=route.input.metadata.brief
+  const req=config.productionRequirements
+  check(typeof route.input.intent==='string' && route.input.intent.trim() &&
+    (draft.intent===undefined || draft.intent===route.input.intent) && route.state==='plan' && config.duration===draft.seconds && config.videoModelId==='happywan' &&
+    config.aspectRatio==='9:16' && config.audio===true && req.nativeAudio===true && req.frameRate===24 &&
+    req.resolution==='480p' && req.titleCard===false && req.openWithCover===true && req.subtitleMode==='burned' &&
+    config.character===(draft.character??'none') && config.productId===draft.product,'route mismatch')
+  return config
+}
+
+async function portraits(dir,project,route,config,init) {
+  if(config.character==='none') return null
+  const manifest={path:join(dir,'private/manifest.json'),sha256:config.constraints.portraitReuseSha256}
+  Object.assign(process.env,{HR_PORTRAIT_REUSE_MANIFEST:manifest.path,
+    HR_REAL_PORTRAIT_MANIFEST_SHA256:manifest.sha256,HR_REAL_PORTRAIT_TASK_ID:project.projectId,
+    HR_PORTRAIT_ENABLED:'1',HR_DEFER_RENDER:'1'})
+  const reuse=await video('portrait-reuse-acceptance')
+  const archive=reuse.loadPortraitReuseManifest(manifest.path,manifest.sha256)
+  const actor=archive.characters[0]
+  check(actor.id===config.character && archive.approvedSelection.rawIntent===route.input.intent,'wrong actor or intent')
+  const {workDir,projectId}=project
+  if(init) {
+    reuse.bindRealPortraitProject(archive,project)
+    const {createPortraitRuntime}=await load('packages/video-studio/src/portrait-runtime')
+    const runtime=createPortraitRuntime({workDir,projectId,archivedCharacters:archive,
+      archivedCharactersOnly:true,apiKey:'',model:''})
+    const selected=runtime.preparePlan({characterTasks:[{characterId:actor.id,characterName:actor.name}]})
+    for (const task of selected.characterTasks[0].portraits) await runtime.apiRender(task)
+  }
+  const copies=reuse.readCurrentPortraitArchiveCopies({workDir,projectId,manifest})
+  const profile=read(copies.profile.path)
+  const refs=copies.character.angles.map(k=>'portrait-set://'+actor.id+'/v'+actor.version+'/'+k)
+  const assets=copies.outputs.map(f=>({field:'portraits',mediaType:'image/jpeg',role:'reference_image',
+    sha256:f.sha256,bytes:f.bytes,sourceRef:relative(workDir,f.path).split('\\').join('/')}))
+  const urls=copies.outputs.map(f=>'data:image/jpeg;base64,'+readFileSync(f.path).toString('base64'))
+  return {actor,refs,assets,urls,copies,reuse,tone:profile.persona?.tone}
+}
+
+export function verifyCheckout() {
+  const git=(...args)=>execFileSync('git',args,{encoding:'utf8',env:envForTools()}).trim()
+  const revision=git('rev-parse','HEAD')
+  check(revisions.includes(revision) && !git('status','--porcelain') &&
+    read('product.manifest.json').productId==='workloom-ai-video-edit','Edit revision or worktree mismatch')
+  return revision
+}
+
+export function verifyFacts(dir, facts, product) {
+  check(Array.isArray(facts.sources) && (!product || facts.sources.length>0) && facts.limits?.trim(),'missing evidence')
+  for (const source of facts.sources) {
+    check(typeof source.file==='string' && basename(source.file)===source.file && !source.file.includes('\\') &&
+      /[.](md|txt|html|json)$/i.test(source.file),'invalid evidence path')
+    const path=join(dir,source.file)
+    const stat=lstatSync(path)
+    check(stat.isFile() && stat.size<=4194304 && realpathSync(path)===path,'unsafe evidence')
+    const data=readFileSync(path)
+    check(sha(data)===source.sha256 && typeof source.quote==='string' && source.quote.trim().length>=4 &&
+      data.includes(source.quote),'unverified evidence')
+  }
+}
+
+// JSON is the persistent review boundary. Optional fields may be absent.
+export const reviewData = value => JSON.parse(JSON.stringify(value))
+export const versionFile = (dir,digest)=>join(dir,'candidate.'+digest+'.json')
+
+export async function prepare(dir,init=false) {
+  privateDir(dir)
+  privateDir(join(dir,'private'))
+  const revision=verifyCheckout()
+  const raw=read(join(dir,'brief.json'))
+  const route=read(join(dir,'route.json'))
+  check(route.capabilityId==='edit.video.workflow.plan' && route.previewOnly===true &&
+    route.paidCalls===0 && route.delivered===false,'missing native plan')
+  const config=validateRoute(route,raw)
+  const uid=process.getuid()
+  const owner=read(join(dir,'private/authority.json'))
+  check(owner.uid===uid && owner.intent===route.input.intent && owner.authority?.trim() &&
+    /^[a-zA-Z0-9_-]{8,120}$/.test(owner.projectId),'unbound owner or project')
+  const {projectId}=owner
+  const scope={tenantId:'local-'+uid,workspaceId:'edit-mini-'+uid}
+  const workDir=join(dir,'studio/workspaces',scope.workspaceId)
+  mkdirSync(workDir,{recursive:true,mode:0o700})
+  privateDir(workDir)
+  process.env.HR_WORK_DIR=join(dir,'studio')
+  const result=plan(raw)
+  const cache=join(dir,'shots')
+  mkdirSync(cache,{mode:0o700,recursive:true})
+  privateDir(cache)
+  for(const shot of result.shots) if(!shot.error) immutable(join(cache,shot.key+'.json'),shot.card)
+  check(result.ready,JSON.stringify(result.shots.filter(s=>s.error)))
+  const facts=read(join(dir,'facts.json'))
+  check(result.budget.withinDefaultProjectCap && result.budget.quoteFen<=owner.capFen,'project budget exceeded')
+  verifyFacts(dir,facts,raw.product)
+  let product
+  if(raw.product) {
+    check(/^[a-z0-9-]+$/.test(raw.product),'invalid product')
+    const path='bundles/ai-video/library/products/'+raw.product+'/profile.json'
+    product=read(path)
+    check(product.id===raw.product && sha(readFileSync(path))===facts.productSha256 &&
+      [product.displayName,...product.aliases??[]].includes(config.product),'product mismatch')
+  }
+  const person=await portraits(dir,{...scope,workDir,projectId},route,config,init)
+  const {getModel}=await video('gen/catalog')
+  const model=getModel('happywan')
+  check(model.availability==='wired' && model.pricing.cny===0.3,'recheck model pricing')
+  const delivery={aspectRatio:config.aspectRatio,resolution:'480p',fps:24,format:'mp4',generateAudio:true}
+  const capabilities={modelId:model.id,provider:model.provider,providerModel:model.providerModel,version:revision,
+    modes:model.modes,...model.limits,cameraFixedSupported:false}
+  const entries=result.shots.map(s=>{
+    const visible=s.card.cast
+    const fields=expand(s,raw.style,person?.actor,person?.refs)
+    const source={shotId:s.id,sceneType:'content',duration:s.seconds,fields,portraits:fields.portraits}
+    if(person) source._workloomNarrativePortrait={characterId:person.actor.id,portraitVersion:person.actor.version,
+      sceneId:s.id,visible,angles:visible?person.copies.character.angles:[]}
+    return {source,compile:{delivery,model:capabilities,assets:visible?person.assets:[],titleCard:false}}
+  })
+  if(person) person.reuse.verifyRealPortraitPromptShots(person.copies,entries,workDir)
+  const gate=await video('prompt-quality-gate')
+  const {compileProviderRequest,verifiedProviderPrompt}=await video('gen/compiled-request')
+  const {verifyHappyWanMedia}=await video('gen/happywan-reference')
+  const quality={mode:'enforce',projectId,runId:projectId,stageRunId:'g6-'+projectId,revision:1,shots:entries,
+    upstreamContext:{brief:config,pipelineKind:product?'marketing':'narrative'},maxFinalPromptChars:model.limits.maxPromptChars}
+  const compiled=gate.compilePromptPackage(quality)
+  const contracts=compiled.map(c=>c.contract)
+  const summary=gate.promptContractSummary(contracts)
+  const {promptContractManifestHash}=await load('packages/video-studio/src/prompt-contract')
+  const promptsSha256=promptContractManifestHash(contracts)
+  const wires=compiled.map(({hardErrors,fieldValues,contract,prompt},i)=>{
+    check(!hardErrors.length,JSON.stringify(hardErrors))
+    const {shotId}=contract
+    const seconds=entries[i].source.duration
+    const urls=entries[i].source.fields.portraits==='NONE'?[]:person.urls
+    const images=entries[i].compile.assets.map(({role,mediaType,bytes,sha256})=>({role,mediaType,bytes,sha256}))
+    const req={refId:shotId,prompt,estimatedUnits:seconds,params:{providerModel:model.providerModel,durationSec:seconds,
+      resolution:'480p',aspectRatio:'9:16',generateAudio:true,outputFormat:'mp4',referenceImageUrls:urls,negativePrompt:fieldValues.negative}}
+    const wire=compileProviderRequest(model.provider,req,{workspaceId:process.env.HAPPYWAN_WORKSPACE_ID})
+    const text=verifiedProviderPrompt(wire,wire.payloadHash,prompt)
+    verifyHappyWanMedia(JSON.parse(wire.bodyJson),images)
+    check(Buffer.byteLength(wire.bodyJson)<24_000_000,'request too large')
+    const row={shotId,prompt,promptSha256:contract.promptSha256,durationSec:seconds,fields:fieldValues,
+      ...(images.length?{happyWanReferenceImages:images}:{})}
+    return {wire,req,row,view:{shotId,seconds,fields:fieldValues,text,images,parameters:wire.body.parameters,payloadHash:wire.payloadHash}}
+  })
+  const candidate=reviewData({schema:'edit-mini/review-v1',projectId,intent:route.input.intent,brief:config,style:raw.style,
+    facts,productAppearance:product?.specs?.appearance,persona:person?.tone,promptsSha256,summary,shots:wires.map(w=>w.view)})
+  const digest=fingerprint(candidate)
+  const source={projectId,sourceStageRunId:'g6-'+projectId,promptsSha256,shots:wires.map(w=>w.row)}
+  return {dir,projectId,owner,scope,candidate,digest,source,gate,quality,wires}
+}
+
+export async function approve(ctx) {
+  const {dir,candidate,digest,gate,quality,source}=ctx
+  const approval=read(join(dir,'review.json'))
+  const snapshot=versionFile(dir,digest)
+  check(isDeepStrictEqual(candidate,read(existsSync(snapshot)?snapshot:join(dir,'candidate.json'))) && approval.digest===digest &&
+    typeof approval.reviewer==='string' && approval.reviewer.trim() &&
+    ['facts','theme','requirements','continuity','delivery'].every(k=>approval[k]?.pass===true && typeof approval[k].reason==='string' && approval[k].reason.trim().length>=6),
+    'G1–G4 or final review missing, stale or rejected')
+  check(Array.isArray(approval.shots) && approval.shots.length===source.shots.length && approval.shots.every((s,i)=>
+    s.shotId===source.shots[i].shotId && s.payloadHash===candidate.shots[i].payloadHash),'review scope mismatch')
+  const report=await gate.evaluatePromptPackage({...quality,reviewer:{model:approval.reviewer,
+    async review({contract}) { return approval.shots.find(s=>s.shotId===contract.shotId) }}})
+  if(!report.g6Eligible) throw Error('G6 rejected '+JSON.stringify(report.findings))
+  const current=gate.verifyCurrentPromptContracts(quality,candidate.summary)
+  check(current.valid && isDeepStrictEqual(gate.promptContractSummary(report.shotContracts.map(c=>c.contract)),candidate.summary),'G7 drift')
+  const decision={schema:'edit-mini/g7-v1',digest,source,reviewSha256:fingerprint(approval),reviewer:approval.reviewer,
+    g6:report.semanticReports,contracts:candidate.summary}
+  immutable(join(dir,'g7.json'),decision)
+  immutable(join(dir,'production-shots.json'),source)
+  return fingerprint(decision)
+}
