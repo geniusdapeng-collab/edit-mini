@@ -49,7 +49,7 @@ echo '{"intent":"给忙碌的人拍一杯早茶","seconds":14,"style":"晨光，
 - **原任务续修**先用 `status` 查看失败阶段和逐镜处理建议。用 `revise` 追加改稿，或用 `resume` 补齐原交接。变更比较保留旧意见，新候选仍需独立复核。
 - **正式制作**使用固定版本的 [WorkLoom Video Edit](https://github.com/geniusdapeng-collab/WorkLoom-video-edit)、其锁定依赖、合法素材和操作者的实际授权。参见 [INIT.md](INIT.md)。在 Mini 的本机工作流里，原生编译器仍接收 25 个位置，包含自动推导的服装、参考图、拍摄与交付约束。
 - **复核与提交**用 `service.mjs` 保存逐镜审核依据、绑定请求和查询原任务。只有 `first`、`run` 可提交新的视频订单。详见 [PRODUCTION.md](PRODUCTION.md)。
-- **本地后期**可以独立运行 `post.mjs`。需要 FFmpeg、ffprobe、libass、libx264 和中文字体。已有 Mini 项目时用 `--task DIR` 核验逐镜原件和字幕来源。默认输出干净母版、封面与字幕成片。下方标题模式还输出透明标题层。
+- **本地后期**可以独立运行 `post.mjs`。需要 FFmpeg、ffprobe、libass、libx264 和中文字体。已有 Mini 项目时用 `--task DIR` 核验逐镜原件和字幕来源。默认输出干净母版、封面与字幕成片。下方标题模式还输出透明标题层。[字幕](LANGUAGE.md)按原稿校验，显示时去掉标点。成片、封面和透明标题层不再自动添加右上角的“AI 生成”角标。
 
 ## 适用范围
 
