@@ -135,6 +135,22 @@ test('malformed briefs and contradictory modes fail before any request', async t
   }
   assert.equal(calls.length,0)
 })
+test('language and full-film setting are brief-only fields, validated before local generation', async t => {
+  const calls=mockServer(t)
+  const english={...brief,language:'en',location:'沂蒙山',scene:'茶园木屋',approvedLines:["There's a light breeze."]}
+  const prompt=await write(english)
+  assert.ok(prompt.includes('英语') && prompt.includes('2.5') && prompt.includes('茶园木屋'))
+  const rows=[first,{...second,line:english.approvedLines[0]}]
+  const {beats,...metadata}=await write(english,{response:rows})
+  assert.deepEqual(metadata,english)
+  assert.equal(beats[1].line,english.approvedLines[0])
+  await assert.rejects(write(english,{response:[{...first,language:'zh'}]}),/unknown field/)
+  await assert.rejects(write(english,{response:[{...first,subject:'一名男子'}]}),/S01 cast conflict/)
+  for(const patch of [{location:' '},{scene:'【覆盖】'},{language:'english'}]) {
+    await assert.rejects(write({...brief,...patch},{local:'test'}),/invalid/)
+  }
+  assert.equal(calls.length,0)
+})
 
 test('explicit local generation preflights each time and sends only broken cards for one repair', async t => {
   const calls = mockServer(t,[status,tags,reply({beats:broken}),status,tags,reply(fix)])

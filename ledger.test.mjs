@@ -290,3 +290,79 @@ if (isMainThread) {
     }
   })
 }
+
+if (isMainThread) {
+  test('read-only queries never initialize storage or mutate a binding or charge', t => {
+    const { file, open } = setup(t)
+    const readOnly = () => new Ledger(file, { readOnly: true })
+    assert.throws(readOnly, /Missing ledger directory/)
+    assert.equal(fs.existsSync(join(file, '..')), false)
+    const writer = open()
+    const binding = scope()
+    writer.bind(binding)
+    writer.claim(request())
+    writer.close()
+    const before = fs.readFileSync(file)
+    const reader = readOnly()
+    try {
+      assert.deepEqual(reader.binding('p'), binding)
+      assert.equal(reader.binding('other'), null)
+      assert.equal(reader.get('p', 's').state, 'reserved')
+      for (const action of [() => reader.bind(binding), () => reader.claim(request()),
+        () => reader.accept('p', 's', 'task'), () => reader.settle('p', 's', 100, sha256)]) {
+        assert.throws(action, /Read-only ledger/)
+      }
+    } finally { reader.close() }
+    assert.deepEqual(fs.readFileSync(file), before)
+    rmSync(file)
+    assert.throws(readOnly, /Missing ledger file/)
+    assert.equal(fs.existsSync(file), false)
+  })
+
+  test('v1 read-only inspection, transactional v2 upgrade, old orders and outstanding quotes survive', t => {
+    const { file, open } = setup(t)
+    const old = open()
+    const binding = scope()
+    old.bind(binding)
+    for (const shot of ['a','b','c']) old.claim(request(300, shot))
+    old.accept('p', 'a', 'paid-order')
+    old.settle('p', 'a', 250, sha256)
+    old.accept('p', 'b', 'pending-order')
+    old.close()
+    age(file, 'DROP TABLE dispatch; PRAGMA user_version=1')
+    const bytes = fs.readFileSync(file)
+    const reader = new Ledger(file, { readOnly: true })
+    try {
+      assert.equal(reader.get('p', 'c').state, 'reserved')
+      assert.deepEqual(reader.binding('p'), binding)
+    } finally { reader.close() }
+    assert.deepEqual(fs.readFileSync(file), bytes)
+    const upgraded = open()
+    assert.deepEqual(upgraded.binding('p'), binding)
+    assert.equal(upgraded.get('p', 'a').fen, 250)
+    assert.equal(upgraded.get('p', 'b').taskId, 'pending-order')
+    assert.equal(upgraded.claim(request(300, 'c')), false)
+    assert.throws(() => upgraded.claim(request(151, 'next')), /Project cap/)
+    upgraded.settle('p', 'b', 300, sha256)
+    upgraded.close()
+    const fixture = new DatabaseSync(file, {readOnly:true})
+    try {
+      assert.equal(fixture.prepare('PRAGMA user_version').get().user_version, 2)
+      assert.equal(fixture.prepare('SELECT count(*) AS n FROM dispatch').get().n, 0)
+    } finally { fixture.close() }
+    age(file, 'DROP TABLE dispatch')
+    assert.throws(open, /no such table/)
+    assert.throws(() => new Ledger(file, {readOnly:true}), /no such table/)
+  })
+
+  test('invalid verification keys cannot leave a partial charge behind', t => {
+    const ledger = setup(t).open()
+    ledger.bind(scope())
+    for (const proof of [{}, { authorizationHash:digest, publicKey:'malformed' },
+      { authorizationHash:digest, publicKey:'a'.repeat(88) }]) {
+      assert.throws(() => ledger.claim(request(), proof))
+      assert.equal(ledger.get('p', 's'), null)
+    }
+    assert.equal(ledger.claim(request(1000)), true)
+  })
+}

@@ -3,7 +3,7 @@ import http from 'node:http'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
-import { aliases, fields, required, plan, requireThat as check } from './plan.mjs'
+import { aliases, fields, required, plan, projectOptions, requireThat as check } from './plan.mjs'
 
 const own = Object.hasOwn
 const record = v => v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype
@@ -34,8 +34,9 @@ export function decode(raw) {
 }
 
 function rules(b) {
-  const allowed = ['intent','seconds','style','character','product','facts','approvedLines','cast']
+  const allowed = ['intent','seconds','style','character','product','facts','approvedLines','cast','language','location','scene']
   check(record(b) && Object.keys(b).every(k => allowed.includes(k)), 'Brief contains unknown keys')
+  const {language,location,scene}=projectOptions(b)
   check(text(b.intent) && text(b.style), 'Expected intent and style text')
   check(Number.isSafeInteger(b.seconds) && b.seconds >= 2 && b.seconds <= 180, 'Expected 2–180 whole seconds')
   check(!own(b,'character') || (typeof b.character === 'string' && /^[\w-]+$/.test(b.character)), 'Invalid character ID')
@@ -56,9 +57,13 @@ function rules(b) {
       '。6 个可选字段为 ' + fields.filter(k => !required.includes(k)).join('、') + '，省略时按默认值处理。',
     'cast 必须是布尔值，line 为台词原文或 null，其余为非空短句。不要加入镜号、时长、技术参数、网址或素材路径。',
     b.cast ? '逐镜严格遵守 cast 数组，顺序和镜数不可变。' : actor ? '仅指定角色出镜，至少一镜 cast 为 true。' : '全片无人，每镜 cast 为 false。',
+    'cast 为 false 时不写人物和手部动作，台词只能作为画外音。' +
+      (location || scene ? '全片遵守简报指定的地点和场景，每镜 scene 仍写具体空间。' : ''),
     lines ? '台词只能逐条原样取自 ' + (b.approvedLines ? 'approvedLines' : 'facts') + '，或 null。' : '对白简短自然。',
     '全片共 ' + b.seconds + ' 秒。' + (b.cast ? b.cast.length + ' 镜。' : min + ' 至 ' + max + ' 镜，按叙事需要选择。') +
-      '每镜最多45秒，无台词至少3秒，有台词按每秒约4字并留停顿。',
+      '每镜最多45秒，无台词至少3秒。' + (language==='en'
+        ? 'line 用英语，每秒约 2.5 个英语单词，另留 0.65 秒停顿。'
+        : 'line 用普通话，每秒约 4.2 字，另留 0.65 秒停顿。'),
     JSON.stringify(b)
   ].join('\n')
   return { prompt, actor, lines }

@@ -6,6 +6,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { plan, requireThat as check, sha } from './plan.mjs'
 import { envForTools, privateDir, validateRoute, verifyCheckout, verifyFacts } from './studio.mjs'
 import { decode } from './write.mjs'
+import { checkBudget } from './revisions.mjs'
 
 const own = Object.hasOwn
 const exists = file => lstatSync(file,{throwIfNoEntry:false}) !== undefined
@@ -40,10 +41,8 @@ function validateOwner(owner, raw, budget) {
   check(Number.isSafeInteger(owner.capFen) && budget.withinDefaultProjectCap &&
     budget.quoteFen <= owner.capFen && owner.capFen <= 1000,'Project budget exceeded')
   // Preview-only fixtures cannot pass service.qualify. Never populate a missing spending grant.
-  if (!['taskCapFen','otherFen','expiresAt'].some(k=>own(owner,k))) return
-  const {taskCapFen,otherFen,expiresAt} = owner
-  check(Number.isSafeInteger(taskCapFen) && Number.isSafeInteger(otherFen) && otherFen >= 0 &&
-    taskCapFen <= 3000 && owner.capFen + otherFen <= taskCapFen,'Invalid task budget')
+  if (!['taskCapFen','otherFen','expiresAt','imageCapFen'].some(k=>own(owner,k))) return
+  const {expiresAt} = checkBudget(owner)
   const ms = Date.parse(expiresAt), now = Date.now()
   check(typeof expiresAt === 'string' && ms > now && ms <= now + 86400000 &&
     [new Date(ms).toISOString(),new Date(ms).toISOString().replace('.000Z','Z')].includes(expiresAt),'Invalid or expired authorization')
@@ -90,13 +89,14 @@ function portraitPin(path, character, intent, owner) {
 }
 
 function nativePlan(raw, owner, facts, manifest) {
-  verifyCheckout()
+  const editRevision = verifyCheckout()
   const brief = {
     duration:raw.seconds, style:raw.style, character:raw.character ?? 'none',
     videoModelId:'happywan', aspectRatio:'9:16', audio:true,
     productionRequirements:{resolution:'480p', frameRate:24, subtitleMode:'burned', nativeAudio:true,
       openWithCover:true, titleCard:false, durationToleranceFrames:1}
   }
+  for (const key of ['location','scene','language']) if (own(raw,key)) brief[key]=raw[key]
   if (raw.product) {
     const bytes = input(join('bundles/ai-video/library/products',raw.product,'profile.json'))
     const profile = object(bytes)
@@ -117,7 +117,7 @@ function nativePlan(raw, owner, facts, manifest) {
   check(route?.capabilityId === capability && route.previewOnly === true && route.delivered === false &&
     route.paidCalls === 0 && route.input?.route === 'auto' && isDeepStrictEqual(validateRoute(route,raw),brief),
     'Unexpected Edit plan receipt')
-  return route
+  return {route,editRevision}
 }
 
 export function init({brief, authority, dir, evidence, manifest}) {
@@ -134,7 +134,7 @@ export function init({brief, authority, dir, evidence, manifest}) {
   check(!own(raw,'character') || (typeof raw.character === 'string' && /^[\w-]+$/.test(raw.character)),'Invalid character ID')
   check(!own(raw,'approvedLines') || Array.isArray(raw.approvedLines),'Invalid approved lines')
   check(!own(raw,'facts') || [raw.facts].flat().every(s=>typeof s === 'string' && s.trim()),'Invalid facts')
-  check(Object.keys(raw).every(k=>['intent','seconds','style','character','product','facts','approvedLines','cast','beats'].includes(k)),
+  check(Object.keys(raw).every(k=>['intent','seconds','style','character','product','facts','approvedLines','cast','beats','location','scene','language'].includes(k)),
     'Unsupported Mini brief fields')
   const result = plan(raw)
   check(result.ready && raw.seconds >= 5,'Invalid shots or duration. Check plan.mjs and the Edit five-second minimum.')
@@ -147,11 +147,15 @@ export function init({brief, authority, dir, evidence, manifest}) {
   } else check(manifest === undefined && !exists(target),'Unexpected portrait manifest for text-only input')
   const files = new Map([['private/authority.json',ownerBytes],['brief.json',rawBytes]])
   const facts = evidencePack(raw,evidence,files)
-  const route = nativePlan(raw,owner,facts,manifest ? target : undefined)
+  const {route,editRevision} = nativePlan(raw,owner,facts,manifest ? target : undefined)
   files.set('facts.json',encoded(facts))
+  const pinned = Object.fromEntries([...files].map(([file,bytes])=>[file,sha(bytes)]))
+  pinned['route.json']=sha(encoded(route))
+  files.set('private/input-pin.json',encoded({schema:'edit-mini/input-v1',editRevision,files:pinned}))
   files.set('route.json',encoded(route))
   // Any interrupted initialization can continue only with byte-identical inputs. Publish the route last.
   const initialized = exists(join(root,'route.json'))
+  if (initialized && !exists(join(secrets,'input-pin.json'))) throw Error('Legacy project. Resume with its original version.')
   for (const [name,bytes] of files) {
     const file = join(root,name)
     if (initialized || exists(file)) check(input(file,true).equals(bytes),'Existing task input differs: '+name)
