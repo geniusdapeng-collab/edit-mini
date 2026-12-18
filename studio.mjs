@@ -129,9 +129,18 @@ export async function prepare(dir,init=false) {
   const delivery={aspectRatio:config.aspectRatio,resolution:'480p',fps:24,format:'mp4',generateAudio:true}
   const capabilities={modelId:model.id,provider:model.provider,providerModel:model.providerModel,version:revision,
     modes:model.modes,...model.limits,cameraFixedSupported:false}
-  const entries=result.shots.map(s=>{
+  let photography
+  if(result.motion) {
+    check(editRevision===currentEdit,'MOTION_STALE Edit revision')
+    const {enrichMotion}=await import('./motion-edit.mjs')
+    photography=reviewData(await enrichMotion(raw,result.shots,revision))
+    check(photography?.schema==='edit-mini/motion-edit-v1' && photography.shots.length===result.shots.length &&
+      photography.shots.every((item,i)=>item.shotId===result.shots[i].id && typeof item.instruction==='string'),
+      'MOTION_STALE technique order')
+  }
+  const entries=result.shots.map((s,i)=>{
     const visible=s.card.cast
-    const fields=expand(s,raw.style,person?.actor,person?.refs,raw)
+    const fields=expand(s,raw.style,person?.actor,person?.refs,raw,photography?.shots[i].instruction)
     const source={shotId:s.id,sceneType:'content',duration:s.seconds,fields,portraits:fields.portraits}
     if(person) source._workloomNarrativePortrait={characterId:person.actor.id,portraitVersion:person.actor.version,
       sceneId:s.id,visible,angles:visible?person.copies.character.angles:[]}
@@ -139,6 +148,12 @@ export async function prepare(dir,init=false) {
   })
   if(person) person.reuse.verifyRealPortraitPromptShots(person.copies,entries,workDir)
   if(pin) scenes.attachSceneBindings(pin,{...scope,projectId},entries)
+  if(photography) for(const [i,entry] of entries.entries()) {
+    const shot=result.shots[i]
+    // HappyWan binds exactly one scene image and its fixed point of view.
+    if(entry.compile.sceneReference) check(shot.motion.view==='single',
+      'SCENE_MOTION_VIEW_MISMATCH '+shot.id+' requires view=single before locking the scene')
+  }
   const gate=await video('prompt-quality-gate')
   const {compileProviderRequest,verifiedProviderPrompt}=await video('gen/compiled-request')
   const {verifyHappyWanMedia}=await video('gen/happywan-reference')
@@ -174,16 +189,47 @@ export async function prepare(dir,init=false) {
     const row={shotId,prompt,promptSha256:contract.promptSha256,durationSec:seconds,fields:fieldValues,
       ...(scene?{sceneReference:scene}:{}),
       ...(images.length?{happyWanReferenceImages:images}:{})}
+    const motion=result.shots[i].motion
+    if(motion) {
+      for(const k of Object.keys(motion.fields)) {
+        const expected=entries[i].source.fields[k]
+        check(fieldValues[k]===expected && text.includes(expected),'MOTION_STALE '+shotId+' '+k)
+      }
+    }
     const timing=editRevision ? {start:result.shots[i].start,line:result.shots[i].card.line} : {}
-    return {wire,req,row,view:{shotId,seconds,...timing,fields:fieldValues,text,images,parameters:wire.body.parameters,payloadHash:wire.payloadHash}}
+    return {wire,req,row,view:{shotId,seconds,...timing,...(motion?{motion,technique:photography.shots[i]}:{}),fields:fieldValues,text,images,parameters:wire.body.parameters,payloadHash:wire.payloadHash}}
   })
+  const motion=photography ? { ...result.motion,edit:fingerprint(photography),
+    advice:Object.fromEntries(Object.entries(photography).filter(([k])=>k!=='shots')) } : null
   const candidate=reviewData({schema:'edit-mini/review-v1',projectId,intent:route.input.intent,brief:config,style:raw.style,
     ...(editRevision?{editRevision,draftRevision:draft.revision,draftHash:draft.previous,language:raw.language??'zh'}:{}),
     ...(pin?{sceneArchiveSha256:pin.sha256}:{}),
-    facts,productAppearance:product?.specs?.appearance,persona:person?.tone,promptsSha256,summary,shots:wires.map(w=>w.view)})
+    ...(motion?{motion}:{}),facts,productAppearance:product?.specs?.appearance,persona:person?.tone,promptsSha256,summary,shots:wires.map(w=>w.view)})
   const digest=fingerprint(candidate)
   const source={projectId,...(pin?{sceneArchiveSha256:pin.sha256}:{}),sourceStageRunId:'g6-'+projectId,promptsSha256,shots:wires.map(w=>w.row)}
   return {dir,projectId,owner,scope,candidate,digest,source,gate,quality,wires,draft,pin}
+}
+
+export function verifyMotionReview(candidate,approval) {
+  check(/^[a-f0-9]{64}$/.test(candidate.motion?.digest) && Array.isArray(candidate.shots) &&
+    candidate.shots.length>0 && Array.isArray(approval.shots) && approval.shots.length===candidate.shots.length,
+    'Motion review scope mismatch')
+  for(const [i,s] of candidate.shots.entries()) {
+    const verdict=approval.shots[i]?.motion
+    const move=s.motion?.beats?.find(b=>b.phase==='move')?.instruction
+    // Evidence must quote an actual movement, focus or action, beyond the time code.
+    const excerpt=verdict?.evidence
+    check(typeof move==='string' && typeof excerpt==='string' && excerpt.length<=s.fields.timeline.length &&
+      Array.from({length:Math.max(0,excerpt.length-3)},(_,n)=>n).some(n=>move.includes(excerpt.slice(n,n+4))) &&
+      verdict.previousLanding===(candidate.shots[i-1]?.motion?.landing??null) &&
+      verdict.nextOpening===(candidate.shots[i+1]?.motion?.opening??null),
+      'Motion and cut review missing, stale or rejected '+s.shotId)
+    check(verdict?.pass===true && verdict.digest===candidate.motion.digest &&
+      typeof verdict.reason==='string' && verdict.reason.trim().length>=6 &&
+      typeof verdict.evidence==='string' && verdict.evidence.trim().length>=4 &&
+      s.fields.timeline.includes(verdict.evidence) && s.text.includes(verdict.evidence),
+      'Motion and cut review missing, stale or rejected '+s.shotId)
+  }
 }
 
 export async function approve(ctx) {
@@ -196,6 +242,7 @@ export async function approve(ctx) {
     'G1–G4 or final review missing, stale or rejected')
   check(Array.isArray(approval.shots) && approval.shots.length===source.shots.length && approval.shots.every((s,i)=>
     s.shotId===source.shots[i].shotId && s.payloadHash===candidate.shots[i].payloadHash),'review scope mismatch')
+  if(candidate.motion) verifyMotionReview(candidate,approval)
   const report=await gate.evaluatePromptPackage({...quality,reviewer:{model:approval.reviewer,
     async review({contract}) { return approval.shots.find(s=>s.shotId===contract.shotId) }}})
   const revision=ctx.draft?.revision??0

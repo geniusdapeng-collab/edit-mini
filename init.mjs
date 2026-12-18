@@ -6,7 +6,7 @@ import { isDeepStrictEqual, parseArgs } from 'node:util'
 import { plan, requireThat as check, sha } from './plan.mjs'
 import { envForTools, privateDir, validateRoute, verifyCheckout, verifyFacts } from './studio.mjs'
 import { decode } from './write.mjs'
-import { checkBudget } from './revisions.mjs'
+import { checkBudget, currentEdit } from './revisions.mjs'
 
 const own = Object.hasOwn
 const exists = file => lstatSync(file,{throwIfNoEntry:false}) !== undefined
@@ -90,6 +90,7 @@ function portraitPin(path, character, intent, owner) {
 
 function nativePlan(raw, owner, facts, manifest) {
   const editRevision = verifyCheckout()
+  if(raw.motion) check(editRevision===currentEdit,'Motion requires the current Edit checkout')
   const brief = {
     duration:raw.seconds, style:raw.style, character:raw.character ?? 'none',
     videoModelId:'happywan', aspectRatio:'9:16', audio:true,
@@ -134,7 +135,7 @@ export function init({brief, authority, dir, evidence, manifest}) {
   check(!own(raw,'character') || (typeof raw.character === 'string' && /^[\w-]+$/.test(raw.character)),'Invalid character ID')
   check(!own(raw,'approvedLines') || Array.isArray(raw.approvedLines),'Invalid approved lines')
   check(!own(raw,'facts') || [raw.facts].flat().every(s=>typeof s === 'string' && s.trim()),'Invalid facts')
-  check(Object.keys(raw).every(k=>['intent','seconds','style','character','product','facts','approvedLines','cast','beats','location','scene','language'].includes(k)),
+  check(Object.keys(raw).every(k=>['intent','seconds','style','character','product','facts','approvedLines','cast','beats','location','scene','language','motion'].includes(k)),
     'Unsupported Mini brief fields')
   const result = plan(raw)
   check(result.ready && raw.seconds >= 5,'Invalid shots or duration. Check plan.mjs and the Edit five-second minimum.')

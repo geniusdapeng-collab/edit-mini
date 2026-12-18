@@ -27,11 +27,11 @@ const scratch=t=>{
   return root
 }
 const argsFor=(file,...args)=>['--import','tsx',join(import.meta.dirname,file+'.mjs'),...args]
-function setup(t,extra={}) {
+function setup(t,extra={},creative={}) {
   const parent=scratch(t), dir=join(parent,'task')
   const intent='做一支14秒的虚构茶杯短片，全片无人出镜。'
   const brief=join(parent,'draft.json'), authority=join(parent,'authority.json')
-  save(brief,{...original,intent})
+  save(brief,{...original,intent,...creative})
   save(authority,{uid:process.getuid(),projectId:'offline-'+sha(parent).slice(0,20),authority:'离线测试，仅模拟，禁止真实请求',
     capFen:420,intent,...extra})
   const env={PATH:process.env.PATH,HOME:parent,TMPDIR:process.env.TMPDIR,HAPPYWAN_WORKSPACE_ID:'offline-test'}
@@ -387,4 +387,44 @@ test('public search receives only a short query, never the brief or production c
   assert.equal(result.candidates[0].evidence.hit.rightsStatus,'unverified')
   assert.equal(result.candidates[0].sha256,sha(readFileSync(join(parent,'mock.png'))))
   assert.equal(scene('ledger').totalFen,0)
+})
+
+test('motion scene selection checks the effective view before handoff and binds the reviewed time window',native,t=>{
+  for(const view of ['open','single']) {
+    const focus={from:'壶嘴',to:'杯沿'}
+    const {scene,fail,service}=setup(t,{},{motion:{shots:{S02:{mode:'hold',view,focus}}}})
+    const {root}=scene('init')
+    const request=read(join(root,'request.json'))
+    assert.match(request.shots[1].camera,/壶嘴一次移至杯沿/)
+    const draft=inventory(root,[none,target('S02')])
+    if(view==='open') {
+      fail(/SCENE_MOTION_VIEW_MISMATCH S02/,'preview')
+      fail(/SCENE_MOTION_VIEW_MISMATCH S02/,'generate','--demand','wrong-view','--provider','aliyun')
+      fail(/SCENE_MOTION_VIEW_MISMATCH S02/,'run','--demand','wrong-view')
+      save(join(root,'ipe-batch.json'),{inventory:'inventory.json'})
+      fail(/SCENE_MOTION_VIEW_MISMATCH S02/,'batch')
+      assert.equal(scene('ledger').totalFen,0)
+      fail(/SCENE_MOTION_VIEW_MISMATCH S02/,'lock','--expect',sha('placeholder'))
+      assert.equal(existsSync(join(root,'approved.json')),false)
+      continue
+    }
+    const bytes=image(), sourceSha256=sha(bytes)
+    writeFileSync(join(root,'source.png'),bytes,{mode:0o600})
+    save(join(root,'rights.json'),{schemaVersion:'workloom.scene-rights/v1',scope:draft.scope,sourceSha256,
+      evidenceId:'offline-fixture',status:'approved',permissions:['derive','model-input','generated-output'],
+      validFrom:new Date(Date.now()-60000).toISOString(),expiresAt:new Date(Date.now()+3600000).toISOString()})
+    draft.views=[{...space,viewId:'cup',revision:1,stateRevision:1,origin:'illustration',evidenceId:'fixture',
+      description:'壶嘴和杯沿同框',locationVerified:false,people:'none',watermark:'none',
+      sourceRef:'source.png',sourceSha256,rightsRef:'rights.json'}]
+    save(join(root,'inventory.json'),draft)
+    const preview=scene('preview')
+    assert.equal(preview.ready,true)
+    fail(/SCENE_SELECTION_CHANGED/,'lock','--expect',sha('stale'))
+    const lock=scene('lock','--expect',preview.selectionSha256)
+    const candidate=read(service('prepare').file)
+    assert.equal(candidate.sceneArchiveSha256,lock.sha256)
+    assert.equal(candidate.shots[1].images[0].sha256,preview.shots[1].sha256)
+    assert.ok(request.shots[1].camera.includes(candidate.shots[1].fields.timeline))
+    assert.deepEqual(candidate.shots[1].motion.focus,focus)
+  }
 })
