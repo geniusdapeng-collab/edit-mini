@@ -258,8 +258,12 @@ export function reviewForm({candidate,digest,gate}) {
     digest,reviewer:null,
     ...Object.fromEntries(sections.map(k=>[k,{pass:null,reason:''}])),
     questions:gate.SEMANTIC_QUALITY_QUESTION,
-    shots:candidate.shots.map(({shotId,payloadHash})=>({
+    shots:candidate.shots.map(({shotId,payloadHash,motion},i)=>({
       shotId,payloadHash,
+      ...(motion?{motion:{digest:candidate.motion.digest,pass:null,evidence:'',reason:'',
+        question:'引用本镜时间轴，核对主体、运镜、焦点、参考视角与前后切点。说明可行性或退修原因。',
+        previousLanding:candidate.shots[i-1]?.motion?.landing??null,
+        nextOpening:candidate.shots[i+1]?.motion?.opening??null}}:{}),
       checks:gate.SEMANTIC_QUALITY_CHECK_IDS.map(id=>({id,pass:null,field:'',evidence:''})),
       commonSense:[{field:'',evidence:'',expectation:'',verdict:null}]
     }))

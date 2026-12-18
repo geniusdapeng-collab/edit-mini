@@ -36,9 +36,10 @@ function task(dir) {
   check(result.ready && result.budget.quoteFen<=owner.capFen && result.budget.withinDefaultProjectCap,'SCENE_PLAN_INVALID')
   const scope={tenantId:'local-'+uid,workspaceId:'edit-mini-'+uid,projectId}
   const request={...scope,aspectRatio:config.aspectRatio,modelId:config.videoModelId,
-    shots:result.shots.map(({id,card})=>({
+    shots:result.shots.map(({id,card,motion})=>({
       shotId:id,scene:[raw.location,raw.scene,card.scene].filter(Boolean).join('。'),
-      camera:card.camera,composition:card.framing,action:card.action,lighting:card.lighting,
+      camera:motion ? [card.camera,motion.fields.timeline,motion.fields.depth_of_field].join('。') : card.camera,
+      composition:card.framing,action:card.action,lighting:card.lighting,
       subject:card.subject,props:card.props
     }))}
   return {dir,owner,scope,shots:result.shots,request,requestSha256:jsonHash(request)}
@@ -361,6 +362,17 @@ async function aliyun(ctx,items,current,command,values) {
   return result
 }
 
+export function verifyMotionViews(shots,preview) {
+  check(preview.shots.length===shots.length,'SCENE_SCOPE_MISMATCH')
+  for(const [i,row] of preview.shots.entries()) {
+    const shot=shots[i]
+    check(shot.id===row.shotId,'SCENE_SCOPE_MISMATCH')
+    if(shot.motion && (row.status==='selected' || row.need==='required')) {
+      check(shot.motion.view==='single','SCENE_MOTION_VIEW_MISMATCH '+shot.id)
+    }
+  }
+}
+
 async function dispatch(command,dir,values) {
   const ctx=task(dir)
   const items=rounds(dir)
@@ -378,11 +390,22 @@ async function dispatch(command,dir,values) {
     }))}
   }
   if(!readOnly) check(!present(join(root,'approved.json')),'IPE_ALREADY_APPROVED')
-  if(command==='preview' || command==='lock') {
-    const inventory=values.inventory??'inventory.json'
+  const supplying=ctx.shots[0].motion && ['run','generate','batch'].includes(command)
+  if(command==='preview' || command==='lock' || supplying) {
     const {privateFile}=await studio('image')
+    const batch=command==='batch' ? JSON.parse(privateFile(root,'ipe-batch.json',4*1024*1024).toString('utf8')) : null
+    const inventory=values.inventory??batch?.inventory??'inventory.json'
+    check(typeof inventory==='string' && /^inventory(?:-[A-Za-z0-9_-]{1,100})?[.]json$/.test(inventory),
+      'SCENE_INVENTORY_NAME_INVALID')
     const draft=JSON.parse(privateFile(root,inventory,4*1024*1024).toString('utf8'))
     check(draft?.requestSha256===ctx.requestSha256,'SCENE_REQUEST_CHANGED')
+    if(ctx.shots[0].motion) {
+      verifyMotionViews(ctx.shots,draft)
+      const preview=native('preview',root,{inventory})
+      verifyMotionViews(ctx.shots,preview)
+      if(command==='preview') return preview
+      if(command==='lock') check(preview.selectionSha256===values.expect,'SCENE_SELECTION_CHANGED')
+    }
   }
   if(command==='lock' || (command==='verify' && values.handoff)) await reconcile(ctx,items)
   if(command==='reuse') {

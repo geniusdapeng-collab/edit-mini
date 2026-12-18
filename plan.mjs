@@ -1,3 +1,4 @@
+import { planMotion } from './motion.mjs'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -119,6 +120,28 @@ function allocate(shots, seconds, language) {
   return lengths
 }
 
+// Only these creative fields can be supplied by the local planner. In particular, never
+// merge a user object into an Edit contract or a provider request.
+const motionKeys=['director_instruction','composition','camera_movement','action','depth_of_field','timeline','pacing','transition']
+function applyMotion(brief,shots,options) {
+  const planned=planMotion(brief,shots)
+  requireThat(planned.shots.length===shots.length,'MOTION_STALE shot count')
+  for(const [i,s] of shots.entries()) {
+    const motion=planned.shots[i], f=motion.fields
+    requireThat(motion.shotId===s.id && motion.frames===24*s.seconds && motion.startFrame===24*s.start,
+      'MOTION_STALE '+s.id)
+    for(const key of motionKeys) {
+      clean(f[key],s.id+'.'+key)
+      checkCast({...s.card,action:f[key]},options,brief.intent)
+    }
+    s.card=normalize({...s.card,purpose:f.director_instruction,action:f.action,framing:f.composition,camera:f.camera_movement})
+    s.key=fingerprint({original:s.key,schema:planned.schema,motion})
+    s.motion=motion
+  }
+  const {shots:rows,...meta}=planned
+  return {...meta,digest:fingerprint({planned,config:brief.motion})}
+}
+
 export function plan(brief) {
   requireThat(record(brief) && Number.isSafeInteger(brief.seconds) && brief.seconds>=2 && brief.seconds<=180,'invalid:seconds')
   requireThat(Array.isArray(brief.beats) && brief.beats.length>=1 && brief.beats.length<=90,'invalid:beats')
@@ -160,21 +183,25 @@ export function plan(brief) {
     s.seconds=times[i]
     s.start=cursor
     cursor+=s.seconds
+  }
+  const motion=own(brief,'motion') ? applyMotion(brief,shots,options) : null
+  for(const s of shots) {
     const c=s.card
     s.prompt=[style,c.purpose,c.subject,setting(options,c),c.action,c.props,c.framing,c.camera,c.lighting,
+      ...(motion?[s.motion.fields.timeline,s.motion.fields.depth_of_field,s.motion.fields.pacing,s.motion.fields.transition]:[]),
       c.line ? (options.language==='en'?'英语':'')+(c.cast?'同期口播':'画外旁白')+'「'+c.line+'」':'无人声',c.sound].join('。')
   }
   const quoteFen=cursor*30
   const budget={quoteFen,withinDefaultProjectCap:quoteFen<=1000,
     ...(quoteFen>1000?{reason:'Preview only. Exceeds the 1000 fen project limit.'}:{})}
-  return {ready:true,...options,seconds:cursor,budget,shots}
+  return {ready:true,...options,seconds:cursor,budget,shots,...(motion?{motion}:{})}
 }
 
 export const dialogueFor = card => card.line
   ? (card.cast?'出镜者面对镜头自然说':'仅画外旁白')+'：「'+card.line+'」' : '无台词'
 
 // Expand only at the Edit boundary. No creative field can inject reference paths or delivery settings.
-export function expand(shot, style, actor, portraitIds, raw={}) {
+export function expand(shot, style, actor, portraitIds, raw={}, technique='') {
   const {card:c,seconds} = shot
   const options=projectOptions(raw)
   checkCast(c,options,raw.intent)
@@ -182,7 +209,7 @@ export function expand(shot, style, actor, portraitIds, raw={}) {
   const present=c.cast
   if(present) requireThat(actor?.id && actor.wardrobe?.detail && portraitIds?.length,'unbound actor')
   const subject=present? actor.name+'，'+c.subject : '无人物出场，'+c.subject
-  return {
+  const result={
     director_instruction:c.purpose, constraint:'9:16画幅，480p分辨率，24fps，MP4格式',
     baseline:style, scene:setting(options,c), lighting:c.lighting, camera_movement:c.camera,
     character:subject, action:c.action, portraits:present?portraitIds:'NONE', dialogue:dialogueFor(c),
@@ -199,6 +226,14 @@ export function expand(shot, style, actor, portraitIds, raw={}) {
     makeup:present?'保留自然皮肤纹理和五官比例':'无角色，不适用',
     transition:'动作收稳后直接切镜，无叠化'
   }
+  if(shot.motion) {
+    for(const k of motionKeys) result[k]=clean(shot.motion.fields[k],k)
+    if(technique) {
+      checkCast({...c,action:technique},options,raw.intent)
+      result.director_instruction=clean(result.director_instruction+'。'+technique,'director_instruction')
+    }
+  }
+  return result
 }
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
   try {
