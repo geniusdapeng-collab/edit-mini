@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { render, validate, wordLines } from './post.mjs'
+import { captionText, render, validate, wordLines } from './post.mjs'
 import { expand, fingerprint, plan } from './plan.mjs'
 import { Ledger } from './ledger.mjs'
 import { processShot } from './dispatch.mjs'
@@ -78,6 +78,21 @@ test('English caption and title layout respects spaces, apostrophes, two-line li
   }
   assert.throws(()=>validate({...en,language:'fr'}),/language/)
   assert.throws(()=>validate({...en,title:'w'.repeat(15)}),/splitting a word/)
+})
+
+test('only display captions lose punctuation, with no empty row or fused words', () => {
+  for (const [raw, visible] of [
+    ['山水之间。', '山水之间'], ['“你好！”——再见……', '你好 再见'],
+    ['慢一点，听风。', '慢一点 听风'], ['风，\n吹来了！', '风\n吹来了'],
+    ['…\n风。', '风'], ['……？！', ''], ['Already clean', 'Already clean'],
+    ["We're here;let’s go!", 'Were here lets go'], ['A/B, 3.5', 'A B 3 5']
+  ]) {
+    assert.equal(captionText(raw), visible)
+    assert.doesNotMatch(visible, /\p{P}/u)
+  }
+  for (const text of ['{hidden}', '\\N', 'a\n\nb', 'a\u202eb']) {
+    assert.throws(() => validate({ ...spec, captions:[{start:0, end:1, text}] }), /Invalid caption/)
+  }
 })
 
 function digest(file) {
@@ -267,7 +282,7 @@ function level(file, second, hz) {
   return Math.hypot(re,im)*8/samples.length
 }
 
-test('CLI preserves programme audio, loops music quietly, burns captions and AI label without adding a title segment', () => {
+test('CLI preserves programme audio, loops music and burns captions without a fixed badge or extra title segment', () => {
   const input = join(dir,'edit.json')
   const out = join(dir,'delivery')
   writeFileSync(input, JSON.stringify({ ...spec, bgm:music }))
@@ -289,7 +304,8 @@ test('CLI preserves programme audio, loops music quietly, burns captions and AI 
   assert.ok(diff(frame(cover,0),opening,0,280)<4, 'title in cover')
   assert.ok(diff(frame(cover,0),bare,600,680)<3, 'caption omitted from cover')
   assert.ok(diff(later,bare,105,250)<3, 'title gone')
-  assert.ok(diff(later,bare,31,56,372,446)>10,'AI label remains')
+  assert.ok(diff(later,bare,31,56,372,446)<3,'no fixed badge after opening')
+  assert.ok(diff(later,bare,31,56,35,150)>4,'explicit credit remains')
   assert.ok(diff(frame(final,3.95),frame(clean,3.95),300,480)>25, 'fade to black')
   for (const [time,hz] of [[0.5,440],[2.5,660]]) {
     const voice = level(final,time,hz)
@@ -300,6 +316,27 @@ test('CLI preserves programme audio, loops music quietly, burns captions and AI 
   const previous = readFileSync(final)
   assert.throws(() => render(spec,out),/already exists/)
   assert.deepEqual(readFileSync(final),previous)
+})
+
+test('punctuated input matches clean caption pixels and punctuation alone paints no panel', () => {
+  const raw = { ...spec, titlePosition:'lower', captions:[
+    {start:0,end:1.2,text:'放慢脚步，听一听风的声音……！'},
+    {start:1.3,end:1.9,text:'……'},
+    {start:2,end:3.9,text:'茶香满屋。'}
+  ] }
+  const original = structuredClone(raw)
+  const expected = { ...spec, titlePosition:'lower', captions:[
+    {start:0,end:1.2,text:'放慢脚步 听一听风的声音'},
+    {start:2,end:3.9,text:'茶香满屋'}
+  ] }
+  const a = join(dir,'with-marks'), b = join(dir,'display')
+  render(raw,a)
+  render(expected,b)
+  assert.deepEqual(raw,original)
+  for (const time of [0.5,1.6,2.5]) {
+    assert.deepEqual(frame(join(a,'final.mp4'),time),frame(join(b,'final.mp4'),time))
+  }
+  assert.ok(diff(frame(join(a,'final.mp4'),1.6),frame(join(a,'clean.mp4'),1.6),590,690)<3)
 })
 
 test('single clip with no music, captions or credit preserves the source tone', () => {
@@ -338,12 +375,14 @@ test('lower title leaves the face clear, keeps motion and sound, and uses only f
   assert.ok(diff(still,selected,80,340)<3 && diff(still,frame(clean,5.45),80,340)>200, 'exact still')
   assert.ok(diff(still,selected,450,590)>20, 'full title present on late still')
   assert.ok(diff(early,later,80,340)>85 && diff(later,bare,80,340)<2, 'moving face area')
-  assert.ok(diff(later,bare,31,56,372,446)>10, 'AI badge')
+  assert.ok(diff(later,bare,31,56,372,446)<3, 'no badge over the moving opening')
+  assert.ok(diff(still,selected,31,56,372,446)<3, 'no badge on cover')
   assert.ok(diff(later,bare,450,590)>15, 'lower title present')
   assert.ok(diff(frame(final,1.42),frame(clean,1.42),450,590)<2, 'lower title cleared')
   assert.ok(level(final,0,440)>0.02 && level(final,2.5,660)>0.02, 'native audio throughout')
   const alpha = ff('-i',overlay,'-vf','alphaextract','-frames:v','1','-pix_fmt','gray','-f','rawvideo','pipe:1')
   assert.equal(alpha.length,480*832)
+  for (let y=31;y<56;y++) assert.ok(alpha.subarray(y*480+372,y*480+446).every(v=>v===0))
   assert.ok(alpha.subarray(80*480,340*480).every(v => v === 0), 'transparent over face')
   assert.ok(alpha.subarray(450*480,585*480).some(v => v > 248), 'opaque title')
   assert.ok(alpha.subarray(595*480).every(v => v < 210), 'no title glyphs in caption area')

@@ -85,6 +85,16 @@ function label(value, limit, field) {
       !/[{}\\\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(s)), 'Invalid ' + field + ' (max ' + limit + ' characters)')
 }
 
+// Keep the approved transcript intact. Only the painted copy loses punctuation.
+// Preserve intentional line breaks and word boundaries, including numeric groups.
+export function captionText(text) {
+  return text.split('\n').map(row => row
+    .replace(/(?<=\p{L})['’](?=\p{L})/gu, '')
+    .replace(/\p{P}+/gu, ' ')
+    .replace(/\s+/gu, ' ').trim()
+  ).filter(Boolean).join('\n')
+}
+
 export function validate(spec) {
   check(Array.isArray(spec?.clips) && spec.clips.length, 'Missing clips')
   check(spec.language === undefined || ['zh','en'].includes(spec.language), 'Expected zh or en language')
@@ -111,7 +121,8 @@ export function validate(spec) {
   let last = 0
   for (const cap of spec.captions) {
     label(cap?.text, english ? 52 : 30, 'caption')
-    if (english) wordLines(cap.text, 26)
+    const visible = captionText(cap.text)
+    if (english && visible) wordLines(visible, 26)
     check(Number.isFinite(cap.start) && Number.isFinite(cap.end) && cap.start >= last &&
       cap.end >= cap.start + 0.10 - 1e-8 && cap.end <= seconds, 'Caption timing outside timeline or overlapping')
     last = cap.end
@@ -211,8 +222,6 @@ function subtitles(spec, size, seconds, cover) {
     draw(2, 0, INTRO, '\\an4' + at(31,y + 20 + fs * (i + 0.5)) + intro + shadow +
       (i || (lower && title.length === 1) ? amber : '') + '\\fs' + fs, t)
   })
-  panel(3, 0, seconds, 372, 31, 74, 25, dark)
-  draw(4, 0, seconds, at(409,43) + '\\fs15\\fsp1', 'AI 生成')
   if (spec.credit) draw(3, 0, seconds, '\\an4' + at(35,43) + shadow + '\\fs16', spec.credit)
   if (!cover) for (const { start, end, text } of spec.captions) {
     const rows = lines(text, 15, spec.language)
@@ -275,7 +284,9 @@ export function render(spec, directory) {
   const snapshots = verifiedClips ? mkdtempSync(join(tmpdir(), 'edit-clips-')) : undefined
   try {
     const clips = spec.clips.map((clip, index) => snapshot(clip, index, snapshots))
-    return finish({ ...spec, clips }, { directory: out, files, seconds, titlePosition, coverFrame, verifiedClips })
+    const captions = spec.captions.map(cue => ({ ...cue, text: captionText(cue.text) }))
+      .filter(cue => cue.text)
+    return finish({ ...spec, clips, captions }, { directory: out, files, seconds, titlePosition, coverFrame, verifiedClips })
   } finally {
     if (snapshots) rmSync(snapshots, { recursive: true, force: true })
   }
