@@ -77,6 +77,10 @@ test('respects intent, shot, casting, model and product constraints before nativ
   save(options.brief,{...sample,intent})
   assert.throws(()=>init({...options,manifest:'unwanted'}),/Unexpected portrait/)
   save(options.brief,{...sample,intent,character:'host',beats:[{...sample.beats[0],cast:true}]})
+  assert.throws(()=>init(options),/Invalid shots/)
+  const original='测试实名主持人出镜，禁止收费。'
+  save(options.authority,{...JSON.parse(readFileSync(options.authority)),intent:original})
+  save(options.brief,{...sample,intent:original,character:'host',beats:[{...sample.beats[0],cast:true}]})
   assert.throws(()=>init(options),/existing task manifest/)
   assert.throws(()=>init({...options,manifest:options.authority}),/existing task manifest/)
   assert.equal(existsSync(options.dir),false)
@@ -171,4 +175,26 @@ test('product profile pinning, exact source bytes and reserved filename isolatio
   assert.equal(json(join(dir,'route.json')).input.metadata.brief.product,title)
   assert.equal(existsSync(join(dir,file)),false)
   assert.deepEqual(readFileSync(join(dir,'source-1.json')),profile)
+})
+
+test('all timeline errors survive a failed preview, then revised shots compile without a new project',native,t=>{
+  const {root,options}=setup(t)
+  const {dir}=options
+  save(options.brief,{...sample,intent,beats:sample.beats.map(b=>({...b,action:'第99秒，'+b.action}))})
+  start(options)
+  assert.throws(()=>run('service.mjs',['prepare',dir]),/Compilation failed for S01, S02/)
+  const status=run('service.mjs',['status',dir])
+  assert.equal(status.stage,'compile_failed')
+  assert.deepEqual(status.last.report.shotOutcomes.map(s=>s.shotId),['S01','S02'])
+  assert.ok(status.last.report.shotOutcomes.every(s=>s.findingCodes.includes('HARD_TIMELINE_EXCEEDS_DURATION')))
+  const file=join(root,'delta.json')
+  save(file,{digest:status.digest,reason:'删除两镜越界时间',patch:{
+    S01:{action:sample.beats[0].action},S02:{action:sample.beats[1].action}
+  }})
+  const repaired=run('service.mjs',['revise',dir,file])
+  assert.equal(repaired.revision,1)
+  assert.equal(repaired.shots,2)
+  assert.equal(json(repaired.form).reviewer,null)
+  assert.equal(run('service.mjs',['stats',dir]).preparation.compilationFailures,1)
+  assert.ok(!existsSync(join(dir,'authorization-receipt.json')))
 })

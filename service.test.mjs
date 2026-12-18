@@ -91,6 +91,29 @@ test('ledger loss with a durable reservation cannot trigger a second POST',async
   assert.throws(()=>savedRun(dir),/invalid saved shot/)
 })
 
+test('status separates unsubmitted, expired and project-wide pending orders without submitting',async t=>{
+  const dir=root(t)
+  const next={...permission,shotId:'S02'}
+  const binding={project,digest:sha('scope'),capFen:180,taskCapFen:180,otherFen:0,expiresAt:new Date(Date.now()+60000).toISOString()}
+  immutable(join(dir,'authorization-receipt.json'),{binding,permissions:[permission,next]})
+  const ctx=savedRun(dir)
+  assert.equal(localStatus(ctx,null)[0].authorizationExpired,false)
+  assert.equal(localStatus({...ctx,binding:undefined,owner:binding},null)[0].authorizationExpired,false)
+  const expired={...ctx,binding:{...binding,expiresAt:'2000-01-01T00:00:00Z'}}
+  assert.equal(localStatus(expired,null)[1].nextAction,'authorization_expired')
+  const db=new Ledger(join(dir,'db.sqlite'))
+  try {
+    db.bind(binding)
+    await assert.rejects(processShot(db,project,permission,async()=>{throw Error('lost')},dir),/unknown submission/)
+    const rows=localStatus(ctx,db)
+    assert.equal(rows[0].dispatch,'unknown')
+    assert.equal(rows[1].state,'not-submitted')
+    assert.equal(rows[1].blockedBy,'S01')
+    assert.equal(rows[1].nextAction,'reconcile_with_provider')
+    assert.equal(db.get(project,'S02'),null)
+  } finally { db.close() }
+})
+
 test('interrupted download requires identical bytes on the original task, detects wrong usage and bad media',async t=>{
   const dir=root(t)
   const file=join(dir,'shot.mp4')

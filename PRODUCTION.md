@@ -4,23 +4,27 @@
 
 ## 固定运行环境
 
-使用独立 Node 24 和与上游 [package.json](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/e88fed26bf661948c65c8003d1d0b2a7db0be77f/package.json) 对应的 pnpm。新建目录安装，不覆盖已有工作树。下面的准备方式已在本机用本地缓存验证。渲染和后期还需要本机 FFmpeg、ffprobe 及中文字体。参考 [Node SQLite](https://nodejs.org/api/sqlite.html) 和 [FFmpeg 滤镜](https://ffmpeg.org/ffmpeg-filters.html)。
+使用独立 Node 24 和与上游 [package.json](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/900d92fe78cfae2ec942930b4c737f434d34c0c8/package.json) 对应的 pnpm。新建目录安装，不覆盖已有工作树。下面的准备方式已在本机用本地缓存验证。渲染和后期还需要本机 FFmpeg、ffprobe 及中文字体。参考 [Node SQLite](https://nodejs.org/api/sqlite.html) 和 [FFmpeg 滤镜](https://ffmpeg.org/ffmpeg-filters.html)。
 
 ```sh
 git clone https://github.com/geniusdapeng-collab/WorkLoom-video-edit.git edit
 cd edit
-git switch --detach e88fed26bf661948c65c8003d1d0b2a7db0be77f
+git switch --detach 900d92fe78cfae2ec942930b4c737f434d34c0c8
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm -C packages/industry-contract build
 ```
 
-`studio.mjs` 还接受试片原基线 `789602ce5cf4011de551280c3127ab01a9458460`。每个项目固定检出和业务空间，勿在途更换。启动前核对 [定价](https://help.aliyun.com/zh/model-studio/happywan)、[模型限制](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)、[上游任务授权](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/e88fed26bf661948c65c8003d1d0b2a7db0be77f/docs/video-task-authorization.md)。价格或能力与本仓不同时停止派单并重新评估。
+`studio.mjs` 还接受旧基线 `e88fed26bf661948c65c8003d1d0b2a7db0be77f` 和 `789602ce5cf4011de551280c3127ab01a9458460`。每个项目固定检出和业务空间，勿在途更换。启动前核对 [定价](https://help.aliyun.com/zh/model-studio/happywan)、[模型限制](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)、[上游任务授权](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/900d92fe78cfae2ec942930b4c737f434d34c0c8/docs/video-task-authorization.md)。价格或能力与本仓不同时停止派单并重新评估。
+
+## 原任务和场景
+
+初始化后可以[按需处理场景图](SCENES.md)。一旦启用，必需镜头须先取得获准图片并完成交接。逐镜检查人像排在场景图之前。图像用途、授权、数量、顺序或内容改变时必须重新核验。使用 [status、revise 和 resume](RESUME.md) 查找失败项、追加局部修订或补齐同一终审交接。[回执和费用统计](DISPATCH.md)说明了拒收、待查和受理凭证的区别。
 
 ## 审阅
 
 `service.mjs prepare` 在任务目录中保存 `candidate.<摘要>.json` 和 `questions.<摘要>.json`。后者只预填镜头与载荷身份、问题和允许引用的字段。每个判断默认留空。未通过审核时，保留原候选和修改理由，纠正创作稿后再生成新候选。首份正式复核记录与任务授权固定后禁止覆盖。
 
-由独立审阅人或受信任的审稿助手阅读候选、原需求、档案和证据原文，逐项填写意见，保存为 `$DIR/review.json`。
+由独立审阅人或受信任的审稿助手阅读候选、原需求、档案和证据原文，逐项填写意见，保存为准备步骤返回的 `review.<摘要>.json`，权限 0600。未提供分版本审阅时兼容 `$DIR/review.json`。
 
 - `digest` 必须匹配当前候选，`reviewer` 写明实际审阅人或系统。`facts`、`theme`、`requirements`、`continuity`、`delivery` 分别评价证据、主题、需求、连续性与交付，每项包含 `pass` 布尔值和至少六个字符的实际理由 `reason`。
 - `shots` 保持原序，保留 `shotId` 和 `payloadHash`。每镜的五个 `checks` 分别核对主体动作、场景道具、相机可行性、光色构图、叙事目的。按 `questions` 选择 `field`，`evidence` 引用本镜该字段原文，`pass` 根据核查结论填写。通过项不要附带失败或修复字段。
@@ -61,7 +65,7 @@ SQLite 位于系统用户主目录下的 `.workloom/edit-mini/ledger.sqlite`。�
 
 ## 本地后期
 
-先对照 `recover` 的已核验记录，逐镜试听原声，根据真实停顿填写字幕时间。`post.mjs` 也能独立处理自有视频。示例中的路径需要指向现有本地媒体，`seconds` 应与源文件匹配。正式制作每镜填写对应原件的 `sha256`，本地修剪版本保留原件和修改后的两份摘要。
+正式项目使用[按已审稿核对字幕和原片](LANGUAGE.md)的 `--task DIR` 模式。以下示例仅用于独立后期。先对照 `recover` 的已核验记录，逐镜试听原声，根据真实停顿填写字幕时间。`post.mjs` 也能独立处理自有视频。示例中的路径需要指向现有本地媒体，`seconds` 应与源文件匹配。正式制作每镜填写对应原件的 `sha256`，本地修剪版本保留原件和修改后的两份摘要。
 
 ```json
 {

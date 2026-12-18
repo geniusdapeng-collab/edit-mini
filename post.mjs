@@ -87,6 +87,8 @@ function label(value, limit, field) {
 
 export function validate(spec) {
   check(Array.isArray(spec?.clips) && spec.clips.length, 'Missing clips')
+  check(spec.language === undefined || ['zh','en'].includes(spec.language), 'Expected zh or en language')
+  const english = spec.language === 'en'
   let frames = 0
   for (const clip of spec.clips) {
     check(Number.isFinite(clip?.seconds) && clip.seconds > 0 && Number.isSafeInteger(clip.seconds * FPS),
@@ -101,13 +103,15 @@ export function validate(spec) {
     'Expected upper or lower titlePosition')
   if (spec.coverFrame !== undefined) check(Number.isSafeInteger(spec.coverFrame) &&
     spec.coverFrame >= 0 && spec.coverFrame < frames, 'Expected zero-based coverFrame inside the film')
-  label(spec.title, 16, 'title')
+  label(spec.title, english ? 28 : 16, 'title')
+  if (english) wordLines(spec.title, 14)
   label(spec.kicker, 18, 'kicker')
   if (spec.credit !== undefined) label(spec.credit, 14, 'credit')
   check(Array.isArray(spec.captions), 'Missing captions')
   let last = 0
   for (const cap of spec.captions) {
-    label(cap?.text, 30, 'caption')
+    label(cap?.text, english ? 52 : 30, 'caption')
+    if (english) wordLines(cap.text, 26)
     check(Number.isFinite(cap.start) && Number.isFinite(cap.end) && cap.start >= last &&
       cap.end >= cap.start + 0.10 - 1e-8 && cap.end <= seconds, 'Caption timing outside timeline or overlapping')
     last = cap.end
@@ -122,8 +126,27 @@ function stamp(seconds) {
     two(Math.floor(cs / 100) % 60) + '.' + two(cs % 100)
 }
 
+// No hyphenation or truncation. Ask the editor for a shorter timed cue if needed.
+export function wordLines(text, limit) {
+  if (text.includes('\n')) return text.split('\n').map(row=>row.trim())
+  const value = text.trim()
+  if (Array.from(value).length <= limit) return [value]
+  let best, score = Infinity
+  for (const {index} of value.matchAll(/\s+/gu)) {
+    const left = value.slice(0,index).trimEnd(), right = value.slice(index).trimStart()
+    const a = Array.from(left).length, b = Array.from(right).length
+    if (Math.max(a,b) <= limit && Math.abs(a-b) < score) {
+      best = [left,right]
+      score = Math.abs(a-b)
+    }
+  }
+  check(best, 'Cannot fit two lines without splitting a word. Shorten the title or split the caption into timed cues.')
+  return best
+}
+
 // Balance two lines and prefer breaking after punctuation.
-function lines(text, limit) {
+function lines(text, limit, language) {
+  if (language === 'en') return wordLines(text, limit === 8 ? 14 : 26)
   if (text.includes('\n')) return text.split('\n').map(line => line.trim())
   const letters = Array.from(text.trim())
   if (letters.length <= limit) return [text.trim()]
@@ -136,6 +159,12 @@ function lines(text, limit) {
   }
   const { i } = scores.sort((a, b) => a.score - b.score)[0]
   return [letters.slice(0, i).join('').trim(), letters.slice(i).join('').trim()]
+}
+
+function widthUnits(text, language) {
+  if (language !== 'en') return Array.from(text).length
+  return Math.ceil(Array.from(text).reduce((n,c) =>
+    n + (/[a-z0-9 .,?!'’-]/.test(c) && !/[mw]/.test(c) ? 0.68 : 1), 0))
 }
 
 function subtitles(spec, size, seconds, cover) {
@@ -165,13 +194,13 @@ function subtitles(spec, size, seconds, cover) {
   const bottom = Math.round(h * 0.806)
   const captionTop = rows => bottom - rows * 33 - 10
   const y = Math.round(h * (lower ? 0.55 : 0.14))
-  const title = lines(spec.title, 8)
-  const width = Math.max(...title.map(t => Array.from(t).length))
+  const title = lines(spec.title, 8, spec.language)
+  const width = Math.max(...title.map(t => widthUnits(t, spec.language)))
   // Reserve any simultaneous caption rows in both layouts of the same lower title.
   let titleEnd = bottom
   if (lower) for (const caption of spec.captions) {
     if (caption.start >= INTRO) break
-    titleEnd = Math.min(titleEnd, captionTop(lines(caption.text, 15).length) - 8)
+    titleEnd = Math.min(titleEnd, captionTop(lines(caption.text, 15, spec.language).length) - 8)
   }
   const fs = Math.min(69, Math.floor(415 / width), Math.floor((titleEnd - y - 20) / title.length))
   if (lower) panel(0, 0, INTRO, -120, y - 12, 720, h - y + 120, dark, intro + '\\blur36')
@@ -186,8 +215,8 @@ function subtitles(spec, size, seconds, cover) {
   draw(4, 0, seconds, at(409,43) + '\\fs15\\fsp1', 'AI 生成')
   if (spec.credit) draw(3, 0, seconds, '\\an4' + at(35,43) + shadow + '\\fs16', spec.credit)
   if (!cover) for (const { start, end, text } of spec.captions) {
-    const rows = lines(text, 15)
-    const rowWidth = Math.max(...rows.map(t => Array.from(t).length))
+    const rows = lines(text, 15, spec.language)
+    const rowWidth = Math.max(...rows.map(t => widthUnits(t, spec.language)))
     const fs = Math.min(33, Math.floor(420 / rowWidth))
     const width = Math.min(416, Math.round(28 + rowWidth * fs * 0.86))
     const top = captionTop(rows.length)
@@ -296,12 +325,28 @@ function finish(spec, receipt) {
   }
 }
 
+export async function renderTask(spec, directory, task) {
+  const { Ledger, ledgerPath } = await import('./ledger.mjs')
+  const { reviewedSources } = await import('./task-post.mjs')
+  const db = new Ledger(ledgerPath(), { readOnly:true })
+  let source
+  try {
+    source = reviewedSources(spec, resolve(task), db)
+  } finally {
+    db.close()
+  }
+  return { ...render({ ...spec, language:source.language }, directory), source }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    check(process.argv.length === 4, 'Usage: node post.mjs spec.json OUTDIR')
-    console.log(JSON.stringify(render(JSON.parse(readFileSync(process.argv[2], 'utf8')), process.argv[3])))
+    const [, , file, out, flag, task] = process.argv
+    check(process.argv.length === 4 || (process.argv.length === 6 && flag === '--task' && task),
+      'Usage: node post.mjs spec.json OUTDIR [--task DIR]')
+    const spec = JSON.parse(readFileSync(file, 'utf8'))
+    console.log(JSON.stringify(task ? await renderTask(spec, out, task) : render(spec, out)))
   } catch (error) {
-    console.error(error.message)
+    console.error(error instanceof SyntaxError ? 'Invalid JSON' : error.message)
     process.exitCode = 1
   }
 }

@@ -1,5 +1,7 @@
 import { closeSync, constants, lstatSync, mkdirSync, openSync, realpathSync } from 'node:fs'
-import { dirname, isAbsolute, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { userInfo } from 'node:os'
+import { createPublicKey, verify } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 
 const DAY = 86_400_000
@@ -7,6 +9,7 @@ const PROJECT_LIMIT = 1000
 const TASK_LIMIT = 3000
 const ROLLING_LIMIT = 20000
 const APPLICATION_ID = 0x454d4c31 // EML1
+export const ledgerPath = () => join(userInfo().homedir, '.workloom', 'edit-mini', 'ledger.sqlite')
 
 function check(ok, message) {
   if (!ok) throw new Error(message)
@@ -35,7 +38,7 @@ function expiry(value) {
 }
 
 // The parent service supplies a single fixed, local POSIX path. Never accept a path from a shot.
-function safePath(file) {
+function safePath(file, create = false) {
   check(isAbsolute(file) && file === resolve(file) && !file.includes('\0'), 'Expected absolute ledger path')
   // macOS exposes these root-owned aliases, including for os.tmpdir().
   if (process.platform === 'darwin') file = file.replace(/^\/(tmp|var)\//, '/private/$1/')
@@ -48,7 +51,10 @@ function safePath(file) {
     check(stat.isDirectory() && (stat.uid === uid || stat.uid === 0) &&
       (!(mode & 0o022) || (stat.uid === 0 && (mode & 0o1000))), 'Unsafe ledger directory')
   }
-  if (!lstatSync(dir, { throwIfNoEntry: false })) mkdirSync(dir, { mode: 0o700, recursive: true })
+  if (!lstatSync(dir, { throwIfNoEntry: false })) {
+    check(create, 'Missing ledger directory')
+    mkdirSync(dir, { mode: 0o700, recursive: true })
+  }
   const stat = lstatSync(dir)
   check(dir !== '/' && realpathSync(dir) === dir && stat.uid === uid &&
     (stat.mode & 0o7777) === 0o700, 'Expected private ledger directory (0700)')
@@ -95,15 +101,63 @@ const schema = `
   PRAGMA user_version = 1;
 `
 
+// Only the public key survives a dispatch. Existing v1 charges have no key and
+// cannot acquire one later, even by replaying claim() with different arguments.
+const upgrade = `
+  CREATE TABLE dispatch (
+    project TEXT NOT NULL, shot TEXT NOT NULL, started INTEGER NOT NULL,
+    authorizationHash TEXT NOT NULL, publicKey TEXT NOT NULL UNIQUE,
+    PRIMARY KEY(project, shot),
+    FOREIGN KEY(project, shot) REFERENCES charges(project, shot)
+  ) STRICT;
+  PRAGMA user_version = 2;
+`
+
+function verificationKey(publicKey) {
+  check(typeof publicKey === 'string' && /^[a-f0-9]{88}$/.test(publicKey), 'Invalid dispatch public key')
+  const key = createPublicKey({ key: Buffer.from(publicKey, 'hex'), format: 'der', type: 'spki' })
+  check(key.asymmetricKeyType === 'ed25519', 'Invalid dispatch key type')
+  return key
+}
+
+// Preserve the public shape of get() and existing settled media receipts.
+// These details must come from the actual open ledger, never a JSON copy.
+const details = new WeakMap()
+export function dispatchDetails(item) {
+  const data = details.get(item)
+  check(data, 'Expected original ledger record')
+  return data
+}
+
+export function verifyDispatch(item, envelope) {
+  const { project, shot, quote, publicKey, authorizationHash, started } = dispatchDetails(item)
+  const { signature } = envelope ?? {}
+  const bytes = JSON.stringify(envelope?.record ?? null)
+  const record = JSON.parse(bytes)
+  check(publicKey && envelope && Object.keys(envelope).sort().join(',') === 'record,signature' &&
+    record?.schema === 'edit-mini/dispatch-v1' && record.project === project &&
+    record.shot === shot && record.payloadHash === item.payloadHash && record.fen === quote &&
+    record.authorizationHash === authorizationHash && record.started === started &&
+    typeof signature === 'string' && /^[0-9a-f]{128}$/.test(signature) &&
+    verify(null, Buffer.from(bytes), verificationKey(publicKey), Buffer.from(signature, 'hex')),
+    'Dispatch signature or reservation mismatch')
+  return record
+}
+
 // No release or retry operation. A missing receipt must never make a new submission possible.
 export class Ledger {
   #db
   #file
   #identity
+  #readOnly
+  #legacy
 
-  constructor(file) {
-    this.#file = safePath(file)
+  constructor(file, { readOnly = false } = {}) {
+    check(typeof readOnly === 'boolean', 'Invalid ledger mode')
+    this.#readOnly = readOnly
+    this.#file = safePath(file, !readOnly)
     if (!inspect(this.#file)) {
+      check(!readOnly, 'Missing ledger file')
       try {
         closeSync(openSync(this.#file, constants.O_CREAT | constants.O_EXCL |
           constants.O_WRONLY | constants.O_NOFOLLOW, 0o600))
@@ -113,19 +167,24 @@ export class Ledger {
     }
     this.#identity = inspect(this.#file)
     check(this.#identity, 'Missing ledger file')
-    this.#db = new DatabaseSync(this.#file, { timeout: 10000 })
+    this.#db = new DatabaseSync(this.#file, { timeout: 10000, readOnly })
     try {
       this.#db.exec('PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON')
-      this.#write(() => {
+      const initialize = () => {
         const { application_id } = this.#db.prepare('PRAGMA application_id').get()
         const { user_version } = this.#db.prepare('PRAGMA user_version').get()
-        if (!application_id && !user_version && !this.#db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
+        if (!readOnly && !application_id && !user_version && !this.#db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
           this.#db.exec(schema)
         } else {
-          check(application_id === APPLICATION_ID && user_version === 1, 'Unexpected ledger database')
+          check(application_id === APPLICATION_ID && [1, 2].includes(user_version), 'Unexpected ledger database')
           this.#db.prepare('SELECT * FROM projects JOIN charges USING(project) LIMIT 0').get()
         }
-      })
+        this.#legacy = readOnly && user_version === 1
+        if (!readOnly && user_version !== 2) this.#db.exec(upgrade)
+        if (!this.#legacy) this.#db.prepare('SELECT project,shot,started,authorizationHash,publicKey FROM dispatch LIMIT 0').get()
+      }
+      if (readOnly) initialize()
+      else this.#write(initialize)
     } catch (error) {
       this.close()
       throw error
@@ -137,6 +196,7 @@ export class Ledger {
   }
 
   #write(action) {
+    check(!this.#readOnly, 'Read-only ledger')
     this.#verify()
     this.#db.exec('BEGIN IMMEDIATE')
     try {
@@ -149,6 +209,15 @@ export class Ledger {
       if (this.#db.isTransaction) this.#db.exec('ROLLBACK')
       throw error
     }
+  }
+
+  binding(project) {
+    id(project)
+    this.#verify()
+    const row = this.#db.prepare('SELECT * FROM projects WHERE project=?').get(project)
+    if (!row) return null
+    const { digest, capFen, otherFen, taskCapFen, expires } = row
+    return { project, digest, capFen, otherFen, taskCapFen, expiresAt: new Date(expires).toISOString() }
   }
 
   bind({ project, digest, capFen, otherFen, taskCapFen, expiresAt }) {
@@ -177,7 +246,7 @@ export class Ledger {
     return this.#db.prepare('SELECT * FROM charges WHERE project=? AND shot=?').get(project, shot)
   }
 
-  claim({ project, shot, payloadHash, fen }) {
+  claim({ project, shot, payloadHash, fen }, proof) {
     hash(payloadHash)
     amount(fen, PROJECT_LIMIT)
     return this.#write(now => {
@@ -189,6 +258,12 @@ export class Ledger {
       const binding = this.#db.prepare('SELECT * FROM projects WHERE project=?').get(project)
       check(binding, 'Unbound project')
       check(binding.expires > now, 'Authorization expired')
+      // Different project directories can share the same SQLite ledger. Do not
+      // allow a second signed dispatch while an earlier one lacks its task ID.
+      if (proof !== undefined) {
+        check(!this.#db.prepare('SELECT 1 FROM charges WHERE project=? AND taskId IS NULL LIMIT 1').get(project),
+          'Unresolved submission in this project')
+      }
       const { spent } = this.#db.prepare(`
         SELECT coalesce(sum(coalesce(actual,quote)),0) AS spent FROM charges WHERE project=?
       `).get(project)
@@ -202,18 +277,28 @@ export class Ledger {
       check(rolling + fen <= ROLLING_LIMIT, 'Rolling 24h cap exceeded')
       this.#db.prepare('INSERT INTO charges(project,shot,payloadHash,quote) VALUES(?,?,?,?)')
         .run(project, shot, payloadHash, fen)
+      if (proof !== undefined) {
+        hash(proof.authorizationHash)
+        verificationKey(proof.publicKey)
+        this.#db.prepare('INSERT INTO dispatch(project,shot,started,authorizationHash,publicKey) VALUES(?,?,?,?,?)')
+          .run(project, shot, now, proof.authorizationHash, proof.publicKey)
+      }
       return true
     })
   }
 
-  accept(project, shot, taskId) {
+  accept(project, shot, taskId, envelope) {
     id(taskId)
     this.#write(() => {
-      const row = this.#entry(project, shot)
-      check(row, 'Missing reservation')
-      if (row.taskId !== null) {
-        check(row.taskId === taskId, 'Provider task conflict')
+      const item = this.get(project, shot)
+      check(item, 'Missing reservation')
+      if (item.taskId) {
+        check(item.taskId === taskId, 'Provider task conflict')
         return
+      }
+      if (dispatchDetails(item).publicKey) {
+        const receipt = verifyDispatch(item, envelope)
+        check(receipt.outcome === 'accepted' && receipt.taskId === taskId, 'Unmatched provider acknowledgement')
       }
       this.#db.prepare('UPDATE charges SET taskId=? WHERE project=? AND shot=?').run(taskId, project, shot)
     })
@@ -240,7 +325,12 @@ export class Ledger {
     if (!row) return null
     const { taskId, actual, quote, payloadHash, sha256 } = row
     const state = actual !== null ? 'settled' : taskId !== null ? 'accepted' : 'reserved'
-    return { state, fen: actual ?? quote, payloadHash, ...(taskId && { taskId }), ...(sha256 && { sha256 }) }
+    const item = { state, fen: actual ?? quote, payloadHash, ...(taskId && { taskId }), ...(sha256 && { sha256 }) }
+    const proof = this.#legacy ? null : this.#db.prepare(
+      'SELECT started,authorizationHash,publicKey FROM dispatch WHERE project=? AND shot=?'
+    ).get(project, shot)
+    details.set(item, Object.freeze({ project, shot, quote, settled: row.settled, ...proof }))
+    return Object.freeze(item)
   }
 
   close() {

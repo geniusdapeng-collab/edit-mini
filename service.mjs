@@ -1,19 +1,25 @@
 import { execFileSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
-import { userInfo } from 'node:os'
 import { existsSync, readFileSync, writeFileSync, linkSync, unlinkSync, realpathSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
-import { prepare, approve, immutable, envForTools, video, privateDir, read, verifyCheckout, versionFile } from './studio.mjs'
+import { prepare, approve, immutable, envForTools, video, privateDir, verifyCheckout, versionFile } from './studio.mjs'
 import { requireThat as check, sha, fingerprint } from './plan.mjs'
-import { Ledger } from './ledger.mjs'
+import { Ledger, ledgerPath } from './ledger.mjs'
+import { processShot, recoverDispatch, dispatchStatus, productionStats } from './dispatch.mjs'
+import { withTaskLock, assertUnlocked, currentDraft, checkBudget, revisionInput, lastProgress, progress, readLocal,
+  appendRevision, compareReview, reviewPath, safeError, preparationStats } from './revisions.mjs'
+export { processShot }
 
 export async function qualify(ctx) {
   const {dir,owner,scope,wires,projectId}=ctx
+  const {assertImageAccount}=await import('./scene.mjs')
+  await assertImageAccount(dir,owner)
   const evidence=await approve(ctx)
   const {happyWanProjectCapFen}=await video('gen/submission-ledger')
-  const {capFen,otherFen,taskCapFen,expiresAt}=owner
+  const {capFen,imageCapFen,otherFen:priorFen,taskCapFen,expiresAt}=checkBudget(owner)
+  const otherFen=priorFen+imageCapFen
   const sum=wires.reduce((n,w)=>n+w.row.durationSec*30,0)
   check([capFen,otherFen,taskCapFen].every(Number.isSafeInteger) && otherFen>=0 &&
     sum<=capFen && capFen<=happyWanProjectCapFen(process.env.HAPPYWAN_PROJECT_CAP_CNY) &&
@@ -30,6 +36,10 @@ export async function qualify(ctx) {
   const env=envForTools()
   for(const name of ['HR_WORK_DIR','HR_PORTRAIT_REUSE_MANIFEST','HR_REAL_PORTRAIT_MANIFEST_SHA256',
     'HR_REAL_PORTRAIT_TASK_ID','HAPPYWAN_WORKSPACE_ID','PII_SALT']) if(process.env[name]) env[name]=process.env[name]
+  if(ctx.pin) {
+    env.HR_SCENE_ARCHIVE_MANIFEST=ctx.pin.path
+    env.HR_SCENE_ARCHIVE_SHA256=ctx.pin.sha256
+  }
   const grant=execFileSync(process.execPath,['--import','tsx','scripts/tools/render-task-grant.mts',
     '--source',join(dir,'production-shots.json'),'--scope',path,'--decision',join(dir,'private/authority.json')],
     {encoding:'utf8',env,timeout:60000})
@@ -48,8 +58,14 @@ export async function qualify(ctx) {
     return {shotId,requestHash,approvalId:bound.approvalId,grantSha256:bound.grantSha256,payloadHash,fen:bound.shot.fen}
   })
   const binding={project:projectId,digest:fingerprint({evidence,permissions}),capFen,otherFen,taskCapFen,expiresAt}
-  immutable(join(dir,'authorization-receipt.json'),{binding,permissions})
-  return {binding,permissions}
+  const receipt=join(dir,'authorization-receipt.json')
+  const fresh=!existsSync(receipt)
+  const saved={binding,permissions,...(ctx.draft.editRevision ? {
+    editRevision:ctx.draft.editRevision,providerWorkspaceSha256:workspaceDigest()
+  } : {})}
+  immutable(receipt,saved)
+  if(fresh) progress(dir,{stage:'authorized',revision:ctx.draft.revision,digest:ctx.digest})
+  return saved
 }
 
 export function validateMedia(file,seconds) {
@@ -103,25 +119,18 @@ export async function recover(provider,taskId,file,seconds) {
   throw Error('poll timeout, resume original ID')
 }
 
-export async function processShot(db,project,permission,send,dir) {
-  const {shotId:shot,payloadHash,fen}=permission
-  if(db.claim({project,shot,payloadHash,fen})) {
-    // Exclusive second guard against accidental ledger deletion between restarts.
-    if(dir) writeFileSync(join(dir,'private',shot+'.reservation.json'),
-      JSON.stringify({project,shot,payloadHash,fen}),{flag:'wx',mode:0o600,flush:true})
-    const {taskId}=await send()
-    db.accept(project,shot,taskId)
-  }
-  const state=db.get(project,shot)
-  check(state?.taskId,'unknown submission, reconcile without resubmitting')
-  return state
-}
-
-const ledgerPath=()=>join(userInfo().homedir,'.workloom','edit-mini','ledger.sqlite')
-
 export function savedRun(dir) {
   privateDir(dir)
-  const {binding,permissions}=read(join(dir,'authorization-receipt.json'))
+  const {binding,permissions,providerWorkspaceSha256,editRevision}=readLocal(join(dir,'authorization-receipt.json'))
+  const input=join(dir,'private/input-pin.json')
+  if(existsSync(input) || editRevision!==undefined || providerWorkspaceSha256!==undefined) {
+    check(/^[a-f0-9]{64}$/.test(providerWorkspaceSha256) && /^[a-f0-9]{40}$/.test(editRevision) &&
+      readLocal(input).editRevision===editRevision,'invalid recovery scope')
+  }
+  if(existsSync(join(dir,'g7.json'))) {
+    const evidence=fingerprint(readLocal(join(dir,'g7.json')))
+    check(fingerprint({evidence,permissions})===binding.digest,'changed approval or permissions')
+  }
   const projectId=binding.project
   check(typeof projectId==='string' && /^[a-zA-Z0-9_-]{8,120}$/.test(projectId) &&
     Array.isArray(permissions) && permissions.length>0 && permissions.length<=90,'invalid saved scope')
@@ -131,42 +140,77 @@ export function savedRun(dir) {
       Number.isSafeInteger(fen) && Number.isInteger(durationSec) && durationSec>=2 && durationSec<=45,'invalid saved shot')
     return {row:{shotId,durationSec},wire:{payloadHash}}
   })
-  return {dir,projectId,wires}
+  return {dir,projectId,wires,binding,permissions,providerWorkspaceSha256,editRevision}
 }
 
 export function localStatus(ctx,db) {
-  return ctx.wires.map(({row,wire})=>{
+  const authorizationExpired=!(Date.parse((ctx.binding??ctx.owner).expiresAt)>Date.now())
+  const rows=ctx.wires.map(({row,wire})=>{
     const shot=row.shotId
-    const item=db.get(ctx.projectId,shot)
+    const item=db?.get(ctx.projectId,shot)
     if (item) check(item.payloadHash===wire.payloadHash && item.fen===row.durationSec*30,'receipt mismatch')
     else check(!['private/'+shot+'.reservation.json',shot+'.receipt.json',shot+'.mp4'].some(f=>existsSync(join(ctx.dir,f))),
       'local evidence without ledger record, reconcile before continuing')
-    return {shot,...(item??{state:'not-submitted'})}
+    return {shot,authorizationExpired,...(item??{state:'not-submitted'}),...dispatchStatus(ctx.dir,ctx.projectId,shot,item)}
   })
+  const unresolved=rows.find(row=>row.state==='reserved')
+  for(const row of rows) {
+    if(row.state!=='not-submitted') continue
+    if(unresolved) Object.assign(row,{blockedBy:unresolved.shot,nextAction:unresolved.nextAction})
+    else if(authorizationExpired) row.nextAction='authorization_expired'
+  }
+  return rows
 }
 
-async function connect() {
-  verifyCheckout()
-  const {buildVideoGenPool,submitHappyWanReference}=await video('gen/providers')
+function workspaceDigest() {
+  const id=process.env.HAPPYWAN_WORKSPACE_ID?.trim()
+  check(id,'missing provider workspace')
+  return sha(id)
+}
+
+export function verifyRecoveryScope({editRevision,providerWorkspaceSha256},revision) {
+  // Only old projects lack both fields. Their original dispatches predate input pins.
+  if(editRevision===undefined && providerWorkspaceSha256===undefined) return
+  check(revision===editRevision && providerWorkspaceSha256===workspaceDigest(),'Edit revision or provider workspace changed')
+}
+
+async function connect(scope) {
+  verifyRecoveryScope(scope,verifyCheckout())
+  const {buildVideoGenPool,submitHappyWanReference,happyWanRejectionSummary}=await video('gen/providers')
   const provider=buildVideoGenPool().get('happywan')
   check(provider && await provider.healthy(),'provider unavailable')
-  return {provider,submitHappyWanReference}
+  return {provider,submitHappyWanReference,happyWanRejectionSummary}
 }
 
 async function run(ctx,command) {
   const {dir,projectId,wires}=ctx
   if(command==='check') return qualify(ctx)
   const filePath=ledgerPath()
-  const noSubmit=command==='status' || command==='recover'
+  const noSubmit=command==='recover'
   if(noSubmit) check(existsSync(filePath),'missing ledger, reconcile before continuing')
   const db=new Ledger(filePath)
   try {
-    const rows=localStatus(ctx,db)
-    if(command==='status') return rows
+    localStatus(ctx,db)
+    if(noSubmit) {
+      const binding=db.binding(projectId)
+      check(binding && binding.digest===ctx.binding.digest,'missing or mismatched project binding')
+    }
     let auth,connection
     if(!noSubmit) {
       auth=await qualify(ctx)
+      const {assertImageAccount}=await import('./scene.mjs')
+      await assertImageAccount(dir,ctx.owner,true)
       db.bind(auth.binding)
+    }
+    // Reconcile durable acknowledgements before any new dispatch. One unresolved order
+    // freezes the entire project, even when a different shot appears unsubmitted.
+    const permissions=noSubmit?ctx.permissions:auth.permissions
+    for(const permission of permissions) {
+      const row=db.get(projectId,permission.shotId)
+      if(row?.state==='reserved') {
+        const reconciled=recoverDispatch(db,dir,projectId,permission)
+        check(reconciled?.taskId,'unresolved submission, retain reservation and reconcile')
+      }
     }
     const completed=[]
     for(const [i,{req,row,wire}] of wires.entries()) {
@@ -180,10 +224,10 @@ async function run(ctx,command) {
         check(fresh.digest===ctx.digest,'stale source')
         const now=await qualify(fresh)
         check(now.binding.digest===auth.binding.digest,'stale review')
-        connection??=await connect()
+        connection??=await connect(auth??ctx)
         const {provider,submitHappyWanReference}=connection
         entry=await processShot(db,projectId,auth.permissions[i],
-          ()=>row.happyWanReferenceImages ? submitHappyWanReference(provider,req,wire) : provider.submit(req),dir)
+          ()=>row.happyWanReferenceImages ? submitHappyWanReference(provider,req,wire) : provider.submit(req),dir,connection.happyWanRejectionSummary)
         console.error(shotId,'accepted',entry.taskId)
       }
       check(entry.taskId && entry.payloadHash===wire.payloadHash,'unknown or mismatched submission')
@@ -192,7 +236,7 @@ async function run(ctx,command) {
         check(realpathSync(file)===file && sha(readFileSync(file))===entry.sha256,'settled source changed')
         media=validateMedia(file,durationSec)
       } else {
-        connection??=await connect()
+        connection??=await connect(auth??ctx)
         media=await recover(connection.provider,entry.taskId,file,durationSec)
       }
       const digest=sha(readFileSync(file))
@@ -222,26 +266,154 @@ export function reviewForm({candidate,digest,gate}) {
   }
 }
 
-export async function main(command,dir,pin) {
-  check(['prepare','check','first','run','recover','status'].includes(command),'usage: service.mjs prepare|check|first|run|recover|status DIR [digest]')
-  if(command==='recover'||command==='status') return run(savedRun(dir),command)
-  const ctx=await prepare(dir,command==='prepare')
-  if(command==='prepare') {
-    const file=versionFile(dir,ctx.digest)
-    immutable(file,ctx.candidate)
-    const form=join(dir,'questions.'+ctx.digest+'.json')
-    immutable(form,reviewForm(ctx))
-    return {digest:ctx.digest,shots:ctx.wires.length,file,form}
+function beforeAuthorization(dir) {
+  privateDir(dir)
+  privateDir(join(dir,'private'))
+  if(!existsSync(join(dir,'route.json'))) {
+    return {stage:'initializing',nextAction:'init_same_inputs',paidCalls:0}
   }
-  if(['first','run'].includes(command)) check(pin===ctx.digest,'exact reviewed digest required')
-  return run(ctx,command)
+  const draft=currentDraft(dir)
+  const last=lastProgress(dir)
+  const g7=join(dir,'g7.json')
+  const locked=existsSync(g7)
+  const current=last?.revision===draft.revision ? last : null
+  const stage=locked ? 'g7_locked' : current?.stage ?? (draft.revision?'revised':'initialized')
+  const digest=locked ? readLocal(g7).digest : current?.digest??draft.previous
+  const actions={g7_locked:'resume_handoff',g6_rejected:'read_findings',review_failed:'correct_review',
+    compile_failed:'repair_input',scene_required:'resolve_scene',prepared:'review'}
+  return {stage,revision:draft.revision,digest,editRevision:draft.editRevision,locked,
+    nextAction:actions[stage]??'prepare',...(current?{last:current}:{})}
+}
+
+function publishCandidate(ctx) {
+  const {dir,digest,candidate,draft}=ctx
+  const file=versionFile(dir,digest)
+  const form=join(dir,'questions.'+digest+'.json')
+  immutable(file,candidate)
+  immutable(form,reviewForm(ctx))
+  const result={digest,revision:draft.revision,shots:ctx.wires.length,file,form,
+    review:join(dir,'review.'+digest+'.json')}
+  const parent=draft.history.at(-1)
+  if(parent && existsSync(versionFile(dir,parent.digest))) {
+    const before=readLocal(versionFile(dir,parent.digest))
+    check(fingerprint(before)===parent.digest && before.draftHash===parent.previous,'invalid prior candidate')
+    const prior=parent.opinion ? readLocal(join(dir,'private','opinion.'+parent.opinion+'.json')) : null
+    if(prior) check(fingerprint(prior)===parent.opinion,'changed prior opinion')
+    result.comparison=join(dir,'changes.'+digest+'.json')
+    const comparison=compareReview(before,candidate,prior)
+    result.changedShots=comparison.filter(item=>item.changes.length).map(item=>item.shotId)
+    immutable(result.comparison,{digest,parent:parent.digest,shots:comparison})
+  }
+  const last=lastProgress(dir)
+  if(last?.digest!==digest || !['prepared','g6_rejected','review_failed'].includes(last.stage)) {
+    progress(dir,{stage:'prepared',revision:draft.revision,digest,changedShots:result.changedShots??[]})
+  }
+  return result
+}
+
+async function compileDraft(dir,initialize=false) {
+  try { return await prepare(dir,initialize) }
+  catch(error) {
+    const state=currentDraft(dir)
+    const scene=/\b(?:SCENE_|IPE_)/.test(error.message)
+    progress(dir,{stage:scene?'scene_required':'compile_failed',revision:state.revision,digest:state.previous,
+      problem:safeError(error),...(error.diagnostic?{report:error.diagnostic}:{})})
+    throw error
+  }
+}
+
+async function revise(dir,patchFile) {
+  assertUnlocked(dir)
+  const draft=currentDraft(dir)
+  check(draft.editRevision===verifyCheckout(),'stale Edit checkout')
+  const input=revisionInput(patchFile)
+  const state=beforeAuthorization(dir)
+  check(state.digest===input?.digest,'stale revision digest')
+  let opinion
+  if(state.digest!==draft.previous) {
+    const current=await compileDraft(dir)
+    check(current.digest===state.digest,'candidate changed since review')
+    const saved=readLocal(versionFile(dir,current.digest))
+    check(fingerprint(saved)===current.digest,'candidate history mismatch')
+    const file=reviewPath(dir,current.digest)
+    if(existsSync(file)) {
+      const old=readLocal(file)
+      if(old.digest===current.digest) {
+        opinion=fingerprint(old)
+        immutable(join(dir,'private','opinion.'+opinion+'.json'),old)
+      }
+    }
+  } else check(['compile_failed','scene_required','revised'].includes(state.stage),'prepare before revising')
+  const revision=appendRevision(dir,draft,input,opinion)
+  progress(dir,{stage:'revised',revision:revision.revision,digest:revision.hash})
+  return publishCandidate(await compileDraft(dir,true))
+}
+
+function readProduction(dir,stats) {
+  const ctx=savedRun(dir)
+  const file=ledgerPath()
+  const db=existsSync(file) ? new Ledger(file,{readOnly:true}) : null
+  try {
+    const rows=localStatus(ctx,db)
+    if(!stats) return rows
+    return {...productionStats(dir,db),preparation:preparationStats(dir)}
+  } finally { db?.close() }
+}
+
+export async function main(command,dir,pin) {
+  check(dir && ['prepare','check','first','run','recover','status','stats','resume','revise'].includes(command),
+    'usage: service.mjs prepare|check|first|run|recover|status|stats|resume|revise DIR [digest|patch-file]')
+  const authorized=()=>existsSync(join(dir,'authorization-receipt.json'))
+  if(command==='status'||command==='stats') {
+    if(authorized()) return readProduction(dir,command==='stats')
+    const state=beforeAuthorization(dir)
+    return command==='stats'?{...state,preparation:preparationStats(dir)}:state
+  }
+  return withTaskLock(dir,async()=>{
+    if(command==='recover'||(command==='resume' && authorized())) {
+      const ctx=savedRun(dir)
+      if(command==='resume') {
+        check(pin && readLocal(join(dir,'g7.json')).digest===pin,'exact reviewed digest required')
+        const rows=readProduction(dir,false)
+        if(rows.every(row=>row.state==='not-submitted')) return {stage:'authorized',shots:rows,paidCalls:0}
+      }
+      return run(ctx,'recover')
+    }
+    if(command==='revise') return revise(dir,pin)
+    if(command==='resume') {
+      const state=beforeAuthorization(dir)
+      if(state.stage==='initializing') return state
+      check(pin===state.digest,'stale resume digest')
+      if(!state.locked) {
+        const ctx=await compileDraft(dir,true)
+        if(state.digest!==ctx.draft.previous) check(ctx.digest===pin,'stale candidate')
+        return publishCandidate(ctx)
+      }
+      command='check'
+    }
+    const ctx=await compileDraft(dir,command==='prepare')
+    if(command==='prepare') {
+      assertUnlocked(dir)
+      return publishCandidate(ctx)
+    }
+    if(['first','run'].includes(command)||pin!==undefined) check(pin===ctx.digest,'exact reviewed digest required')
+    try { return await run(ctx,command) }
+    catch(error) {
+      if(!error.reported && !authorized()) {
+        const stage=existsSync(join(dir,'g7.json'))?'g7_locked':'review_failed'
+        progress(dir,{stage,revision:ctx.draft.revision,digest:ctx.digest,problem:safeError(error)})
+      }
+      throw error
+    }
+  })
 }
 if(process.argv[1] && resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   process.umask(0o077)
-  try { console.log(JSON.stringify(await main(...process.argv.slice(2)),null,2)) }
-  catch(error) {
-    const text=String(error.message).replace(/https?:\/\/\S+/g,'[url]').replace(/data:image\S+/g,'[image]')
-    console.error(error.name,text.slice(0,800))
+  try {
+    check(process.argv.length<=5,'unexpected arguments')
+    console.log(JSON.stringify(await main(...process.argv.slice(2)),null,2))
+  } catch(error) {
+    console.error(error.name,safeError(error))
     process.exitCode=1
   }
 }

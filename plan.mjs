@@ -20,6 +20,63 @@ function clean(s, key) {
     !/[\p{Cc}\p{Zl}\p{Zp}【】]|(?:https?|portrait-set|file|asset):\/\/|data:image|待生成|占位符|^(?:null|undefined|todo)$/iu.test(s.trim()), 'invalid:'+key)
   return s.trim()
 }
+export function projectOptions(brief) {
+  const { language='zh' } = brief
+  requireThat(language==='zh' || language==='en','invalid:language')
+  const options={language}
+  for(const k of ['location','scene']) if(own(brief,k)) options[k]=clean(brief[k],k)
+  return options
+}
+
+function setting(options, shot) {
+  return [options.location && '全片地点：'+options.location,
+    options.scene && '全片场景：'+options.scene, shot.scene].filter(Boolean).join('。')
+}
+
+// Check visual descriptions only. A denial applies to its noun (or list),
+// never to a later affirmative clause. Dialogue and sound are independent.
+const human = new RegExp([
+  '人物|真人|人像|人体(?!工学)|人脸|人影|人群|路人|行人|游人|人类|(?<!没)有人',
+  '(?:[一二两三几多][名位个]?)人(?![称参形])|(?:^|[，,。；;、\\s])人(?=$|走|推|伸|站|坐|手|举|出镜|入镜|入画)',
+  '主持人|[男女]主持|主播|演员|模特|[男女](?:子|士|孩|性|生|人|青年)|小孩|孩子|儿童|少年|少女|老人',
+  '农民|牧民|牧羊人|村民|店[员主]|[顾乘游]客|厨师|服务员|工作人员',
+  '[双左右]手|手部|手指|手臂|一只手|伸手|举手|挥手|手(?:拿|捧|托|伸|举)|面对镜头口播',
+  '(?<![其吉])[他她](?=推|走|端|站|坐|举|看|拿|转身|抬头)|(?:身着|身穿)[^，。；,;]{1,15}的人',
+  '\\b(?:persons?|people|humans?|men|man|women|woman|boys?|girls?|child|children|actors?|actress(?:es)?|hosts?|presenters?|customers?|staff|chefs?|farmers?|hands?|fingers?|arms?)\\b'
+].join('|'),'giu')
+const deniedZh = /(?:无|没有|不|未见|看不到|不要|不许|避免|禁止|拒绝|不得|不能|不需要|不允许|非)(?:让|拍(?:到|摄)?|展示|出现|加入|包含|包括|新增|增添|猜测|替换|露出|看到|涉及|安排|允许|使用|可见|任何|其他|出镜|角色|可辨认的|[一二两][名位个]|[、或与和])*$/
+const deniedEn = /\b(?:no|not|never|without|avoid|exclude|do not)(?:\s+(?:any|a|an|the|visible|show|showing|include|including|film|other|on[- ]screen))*\s+$/iu
+const offscreenBefore = /(?:画外(?:音|旁白)?|旁白|配音)(?:的|由|是|[：:])?$|\b(?:off[- ]screen|off[- ]camera|voice[- ]?over)\s+$/iu
+const offscreenAfter = /^(?:(?:不|未|没有)(?:出镜|入画|入镜|出场|出现)|也?没有(?:$|[，,。；;])|仅?在画外|(?:的|仅作|只作|仅有|只做)?(?:画外音|画外旁白|旁白|配音)|\s+(?:(?:is|remains|stays)\s+)?(?:off[- ]screen|off[- ]camera|voice[- ]?over)\b)/iu
+const reversed = /(?:不是|并非|并不|不能|不得|不可|禁止|不要|不允许|避免)(?:完全)?(?:没有|无|不(?:让|出现|拍|出镜))(?:任何)?人(?!机|声|参)|\b(?:not|never)\s+(?:without|no)\s+(?:people|humans?|actors?|one)\b/iu
+const emptyShot = /^(?:本镜(?:头)?|画面(?:中)?|全片|全程)?(?:无人|无(?:任何)?(?:人物|真人|人类)|没有人)(?:出场|出镜|入画|入镜|出现)?(?:[，,。；;、\s]|$)|^(?:no (?:people|humans?|one)|nobody)(?: (?:in (?:the )?frame|on[- ]screen|appears?))?[.,;! ]*$/iu
+function visibleHuman(value) {
+  const text=value.normalize('NFKC').replace(/\p{Cf}/gu,'').trim()
+  if(reversed.test(text)) return true
+  let denialEnd=-1
+  for(const match of text.matchAll(human)) {
+    const before=text.slice(0,match.index), after=text.slice(match.index+match[0].length)
+    const continued=denialEnd>=0 && /^\s*(?:[、和与或]|and|or)?\s*$/iu.test(before.slice(denialEnd))
+    if(continued || deniedZh.test(before) || deniedEn.test(before)) {
+      denialEnd=match.index+match[0].length
+      continue
+    }
+    if(!offscreenBefore.test(before) && !offscreenAfter.test(after)) return true
+  }
+  return false
+}
+function checkCast(card, options, intent) {
+  if(card.cast) {
+    const full=/^(?:全片|全程|整[部支]片)(?:要求|保持)?无人(?:出镜|出场|入镜|入画)?(?:$|[，,。；;、\s])/u
+    const noCast=typeof intent==='string' && intent.split(/[，,。；;、\n]/).some(s=>full.test(s.trim()))
+    requireThat(!noCast && ![card.subject,card.scene,card.action,options.scene].some(s=>s && emptyShot.test(s)),'cast conflict: explicit no-cast scene')
+    return
+  }
+  for(const key of ['subject','scene','action','framing','camera','lighting','props','purpose']) {
+    requireThat(!visibleHuman(card[key]),'cast conflict: '+key)
+  }
+  if(options.scene) requireThat(!visibleHuman(options.scene),'cast conflict: project scene')
+}
 export function normalize(raw) {
   requireThat(record(raw),'expected shot object')
   const input = Object.create(null)
@@ -44,8 +101,14 @@ export function normalize(raw) {
 }
 
 // Allocate integer seconds from the actual copy. A single shot cannot absorb unlimited silence.
-function allocate(shots, seconds) {
-  const need=shots.map(s=>s.line ? Math.max(2,Math.ceil([...s.line.replace(/[\p{P}\s]/gu,'')].length/4.2+0.65)) : 3)
+function allocate(shots, seconds, language) {
+  const need=shots.map(({line})=>{
+    if (!line) return 3
+    const voice=language==='en'
+      ? line.match(/[\p{L}\p{N}]+(?:['’\-][\p{L}\p{N}]+|[.,]\d+)*/gu).length / 2.5
+      : [...line.replace(/[\p{P}\s]/gu,'')].length / 4.2
+    return Math.max(2,Math.ceil(voice+0.65))
+  })
   const total=need.reduce((a,b)=>a+b,0)
   requireThat(need.every(n=>n<=45) && total<=seconds && seconds<=shots.length*45,'timing: revise dialogue or shot count')
   const lengths=[...need]
@@ -60,6 +123,8 @@ export function plan(brief) {
   requireThat(record(brief) && Number.isSafeInteger(brief.seconds) && brief.seconds>=2 && brief.seconds<=180,'invalid:seconds')
   requireThat(Array.isArray(brief.beats) && brief.beats.length>=1 && brief.beats.length<=90,'invalid:beats')
   const style=clean(brief.style,'style')
+  const options=projectOptions(brief)
+  const context=options.language!=='zh' || options.location || options.scene ? options : undefined
   if (brief.cast !== undefined) requireThat(Array.isArray(brief.cast) && brief.cast.length===brief.beats.length &&
     brief.cast.every(v=>typeof v==='boolean'),'invalid:cast schedule')
   const lines=brief.approvedLines ?? (brief.product && brief.facts !== undefined ?
@@ -72,7 +137,16 @@ export function plan(brief) {
       requireThat(!brief.cast || card.cast===brief.cast[i],'cast mismatch')
       requireThat(!lines || card.line===null || lines.includes(card.line),'unapproved line')
       requireThat(!card.cast || (typeof brief.character==='string' && /^[\w-]+$/.test(brief.character) && brief.character!=='none'),'missing:character')
-      return {id,card,key:fingerprint({card,style,character:card.cast?brief.character:null})}
+      checkCast(card,options,brief.intent)
+      if(card.line) {
+        requireThat(!/[{}\\\p{Cf}]/u.test(card.line),'invalid:caption markup')
+        if(options.language==='en') {
+          requireThat(/[\p{Script=Latin}\d]/u.test(card.line) &&
+            !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(card.line),'invalid:English line')
+          requireThat(card.line.split(/\s+/u).every(s=>Array.from(s).length<=26),'invalid:English caption word exceeds 26 characters')
+        }
+      }
+      return {id,card,key:fingerprint({card,style,character:card.cast?brief.character:null,context})}
     } catch(e) {
       return {id,error:e.message}
     }
@@ -80,43 +154,48 @@ export function plan(brief) {
   const valid=shots.every(s=>!s.error)
   if(!valid) return {ready:false,shots}
   requireThat(!brief.character || brief.character==='none' || shots.some(s=>s.card.cast),'requested actor never appears')
-  const times=allocate(shots.map(s=>s.card),brief.seconds)
+  const times=allocate(shots.map(s=>s.card),brief.seconds,options.language)
   let cursor=0
   for (const [i,s] of shots.entries()) {
     s.seconds=times[i]
     s.start=cursor
     cursor+=s.seconds
     const c=s.card
-    s.prompt=[style,c.purpose,c.subject,c.scene,c.action,c.props,c.framing,c.camera,c.lighting,
-      c.line ? (c.cast?'同期口播':'画外旁白')+'「'+c.line+'」':'无人声',c.sound].join('。')
+    s.prompt=[style,c.purpose,c.subject,setting(options,c),c.action,c.props,c.framing,c.camera,c.lighting,
+      c.line ? (options.language==='en'?'英语':'')+(c.cast?'同期口播':'画外旁白')+'「'+c.line+'」':'无人声',c.sound].join('。')
   }
   const quoteFen=cursor*30
   const budget={quoteFen,withinDefaultProjectCap:quoteFen<=1000,
     ...(quoteFen>1000?{reason:'Preview only. Exceeds the 1000 fen project limit.'}:{})}
-  return {ready:true,seconds:cursor,budget,shots}
+  return {ready:true,...options,seconds:cursor,budget,shots}
 }
 
+export const dialogueFor = card => card.line
+  ? (card.cast?'出镜者面对镜头自然说':'仅画外旁白')+'：「'+card.line+'」' : '无台词'
+
 // Expand only at the Edit boundary. No creative field can inject reference paths or delivery settings.
-export function expand(shot, style, actor, portraitIds) {
+export function expand(shot, style, actor, portraitIds, raw={}) {
   const {card:c,seconds} = shot
+  const options=projectOptions(raw)
+  checkCast(c,options,raw.intent)
+  const speech=options.language==='en'?'英语':'普通话'
   const present=c.cast
   if(present) requireThat(actor?.id && actor.wardrobe?.detail && portraitIds?.length,'unbound actor')
   const subject=present? actor.name+'，'+c.subject : '无人物出场，'+c.subject
-  const dialogue=c.line ? (present?'出镜者面对镜头自然说':'仅画外旁白')+'：「'+c.line+'」' : '无台词'
   return {
     director_instruction:c.purpose, constraint:'9:16画幅，480p分辨率，24fps，MP4格式',
-    baseline:style, scene:c.scene, lighting:c.lighting, camera_movement:c.camera,
-    character:subject, action:c.action, portraits:present?portraitIds:'NONE', dialogue,
+    baseline:style, scene:setting(options,c), lighting:c.lighting, camera_movement:c.camera,
+    character:subject, action:c.action, portraits:present?portraitIds:'NONE', dialogue:dialogueFor(c),
     negative:'无文字无字幕无商标，避免肢体或器物变形，不加镜外配乐，不添加额外对白。',
     consistency:present?'保持参考图同一人的脸型、发型、衣着和配饰，忽略照相背景':'保持主体外形、物体数量和空间朝向稳定',
     composition:c.framing, color_palette:'自然白平衡，保留食物和实物本色，温润低饱和',
     depth_of_field:'焦点锁在主要动作，背景有层次，避免反复拉焦',
     timeline:'0至'+seconds+'秒，'+c.action+'。结尾留半拍供剪辑。',
     mood:style, bright_constraint:'亮部有纹理，暗部保留轮廓',
-    character_constraint:present?'只允许同一位主角出镜，口型与普通话一致':'全镜无人入画',
+    character_constraint:present?'只允许同一位主角出镜，口型与'+speech+'一致':'全镜无人入画',
     costume:present?actor.wardrobe.detail:'无角色，不适用',props:c.props,
     pacing:'真实速度，完整呈现动作起止',
-    audio:(c.line?'自然成年男声，普通话，温暖松弛，逐字读台词一次，禁用声音模仿。':'无人声。')+c.sound,
+    audio:(c.line?'自然成年男声，'+speech+'，温暖松弛，逐字读台词一次，禁用声音模仿。':'无人声。')+c.sound,
     makeup:present?'保留自然皮肤纹理和五官比例':'无角色，不适用',
     transition:'动作收稳后直接切镜，无叠化'
   }

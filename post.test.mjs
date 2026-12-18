@@ -2,13 +2,18 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { render, validate } from './post.mjs'
+import { render, validate, wordLines } from './post.mjs'
+import { expand, fingerprint, plan } from './plan.mjs'
+import { Ledger } from './ledger.mjs'
+import { processShot } from './dispatch.mjs'
+import { currentDraft, currentEdit, immutable } from './revisions.mjs'
+import { reviewedSources } from './task-post.mjs'
 
-const dir = mkdtempSync(join(tmpdir(), 'portrait cut-'))
+const dir = realpathSync(mkdtempSync(join(tmpdir(), 'portrait cut-')))
 const first = join(dir, "one ' & $(false).mp4")
 const second = join(dir, 'second.mp4')
 const silent = join(dir, 'no audio.mp4')
@@ -59,9 +64,161 @@ test('title placement, zero-based still index and optional clip digest have stri
   }
 })
 
+test('English caption and title layout respects spaces, apostrophes, two-line limits and explicit breaks',()=>{
+  const text="We're ready now. Enjoy the morning breeze."
+  const rows=wordLines(text,26)
+  assert.equal(rows.length,2)
+  assert.ok(rows.every(s=>s.length<=26))
+  assert.equal(rows.join(' '),text)
+  assert.deepEqual(wordLines("It's clear.\nLet's go.",26),["It's clear.","Let's go."])
+  const en={...spec,language:'en',title:'The Early Morning',captions:[{start:0,end:1,text}]}
+  assert.equal(validate(en),4)
+  for(const invalid of ['X'.repeat(27),'X'.repeat(24)+' YYY '+'Z'.repeat(23),'\\N','{text}',text.repeat(2)]) {
+    assert.throws(()=>validate({...en,captions:[{start:0,end:1,text:invalid}]}))
+  }
+  assert.throws(()=>validate({...en,language:'fr'}),/language/)
+  assert.throws(()=>validate({...en,title:'w'.repeat(15)}),/splitting a word/)
+})
+
 function digest(file) {
   return createHash('sha256').update(readFileSync(file)).digest('hex')
 }
+
+// Isolated synthetic video, review and ledger. No account or live task is used.
+async function filmFixture(language, incomplete=false) {
+  const home=mkdtempSync(join(dir,'fixture-'))
+  const task=join(home,'task')
+  mkdirSync(join(task,'private'),{recursive:true,mode:0o700})
+  const ledger=join(home,'.workloom','edit-mini','ledger.sqlite')
+  const projectId='fixture-101'
+  const line=language==='en' ? "It's morning. Slowly enjoy your tea." : '茶香满屋，喝一杯早茶吧。'
+  const raw=JSON.parse(readFileSync(new URL('./example.json',import.meta.url)))
+  raw.seconds=7
+  raw.language=language
+  raw.beats[1].line=line
+  const data={'brief.json':raw,'private/authority.json':{projectId},'route.json':{},'facts.json':{}}
+  const files={}
+  for(const [name,value] of Object.entries(data)) {
+    immutable(join(task,name),value)
+    files[name]=digest(join(task,name))
+  }
+  immutable(join(task,'private/input-pin.json'),{schema:'edit-mini/input-v1',editRevision:currentEdit,files})
+  const draft=currentDraft(task)
+  const shots=plan(raw).shots.map(s=>({shotId:s.id,seconds:s.seconds,start:s.start,line:s.card.line,
+    fields:expand(s,raw.style,null,null,raw),payloadHash:fingerprint(s)}))
+  const candidate={schema:'edit-mini/review-v1',projectId,language,brief:{duration:raw.seconds},
+    editRevision:currentEdit,draftRevision:0,draftHash:draft.previous,shots,summary:[],promptsSha256:fingerprint(shots)}
+  const pin=fingerprint(candidate)
+  const reviews=shots.map(({shotId,payloadHash})=>({shotId,payloadHash}))
+  const approval={reviewer:'test fixture',digest:pin,shots:reviews}
+  for(const key of ['facts','theme','requirements','continuity','delivery']) approval[key]={pass:true,reason:'Offline test fixture'}
+  const source={projectId,promptsSha256:candidate.promptsSha256,
+    shots:shots.map(({shotId,seconds,fields})=>({shotId,durationSec:seconds,fields}))}
+  const g7={schema:'edit-mini/g7-v1',source,digest:pin,reviewer:approval.reviewer,contracts:[],
+    reviewSha256:fingerprint(approval)}
+  const permissions=reviews.map((row,i)=>({...row,fen:shots[i].seconds*30}))
+  const binding={project:projectId,digest:fingerprint({evidence:fingerprint(g7),permissions}),
+    capFen:300,otherFen:0,taskCapFen:300,expiresAt:new Date(Date.now()+60000).toISOString()}
+  immutable(join(task,'candidate.'+pin+'.json'),candidate)
+  immutable(join(task,'review.'+pin+'.json'),approval)
+  immutable(join(task,'g7.json'),g7)
+  immutable(join(task,'production-shots.json'),source)
+  immutable(join(task,'authorization-receipt.json'),{binding,permissions})
+  const db=new Ledger(ledger)
+  const clips=[]
+  try {
+    db.bind(binding)
+    for(const [i,permission] of permissions.entries()) {
+      const {shotId,fen}=permission
+      const {seconds}=shots[i]
+      const file=join(task,shotId+'.mp4')
+      await processShot(db,projectId,permission,async()=>({taskId:'fixture-'+shotId}),task)
+      ff('-f','lavfi','-i','color=size=480x832:duration='+seconds+':rate=24:color=0x809596',
+        '-f','lavfi','-i','sine=duration='+seconds+':frequency='+(i?440:660),'-c:v','libx264','-c:a','aac',file)
+      const sha256=digest(file)
+      clips.push({file,seconds,sha256})
+      if(incomplete && i===1) continue
+      db.settle(projectId,shotId,fen,sha256)
+      immutable(join(task,shotId+'.receipt.json'),{shotId,seconds,...db.get(projectId,shotId)})
+    }
+  } finally {db.close()}
+  const cut={title:'Morning Rituals',kicker:'Tea',credit:'Sound',clips,
+    captions:[{shotId:'S02',start:3.1,end:6.9,text:line}]}
+  return {home,task,cut,ledger,pin}
+}
+
+test('formal CLI checks settled sources, renders two English rows and keeps the ledger read-only',async()=>{
+  const {home,task,cut,ledger,pin}=await filmFixture('en')
+  const out=join(home,'master'), input=join(home,'post.json')
+  const before=digest(ledger)
+  // Redirect userInfo only inside this CLI test child so it cannot access the real Mini ledger.
+  const setup=join(home,'fixture-home.mjs')
+  writeFileSync(setup, "import os from 'node:os'\nimport {syncBuiltinESMExports} from 'node:module'\n"+
+    "os.userInfo=()=>({homedir:import.meta.dirname})\nsyncBuiltinESMExports()\n")
+  const run=()=>JSON.parse(execFileSync(process.execPath,['--import',setup,
+    fileURLToPath(new URL('./post.mjs',import.meta.url)),input,out,'--task',task],
+    {env:{PATH:process.env.PATH,HOME:home},encoding:'utf8',timeout:60000,stdio:'pipe'}))
+  const cue=cut.captions[0]
+  writeFileSync(input,JSON.stringify({...cut,captions:[{...cue,text:'Other copy.'}]}))
+  assert.throws(run,/Caption source mismatch S02/)
+  assert.ok(!existsSync(out))
+  writeFileSync(input,JSON.stringify(cut))
+  const receipt=run()
+  assert.equal(receipt.source.digest,pin)
+  assert.equal(receipt.source.language,'en')
+  assert.equal(receipt.source.captionsSha256,fingerprint(cut.captions))
+  assert.deepEqual(receipt.source.media.map(row=>row.sha256),cut.clips.map(c=>c.sha256))
+  assert.equal(receipt.frames,168)
+  const final=frame(join(out,'final.mp4'),4)
+  const bare=frame(join(out,'clean.mp4'),4)
+  for(const y of [600,632]) assert.ok(diff(final,bare,y,y+30)>5)
+  assert.ok(diff(final,bare,580,680,0,20)<3 && diff(final,bare,580,680,460,480)<3)
+  writeFileSync(cut.clips[0].file,readFileSync(cut.clips[1].file))
+  rmSync(out,{recursive:true})
+  assert.throws(run,/SHA-256 mismatch/)
+  assert.ok(!existsSync(out))
+  assert.equal(digest(ledger),before)
+})
+
+test('formal cuts reject missing, altered, reordered, extra or misplaced dialogue and stale media evidence',async t=>{
+  const {task,cut,ledger,pin}=await filmFixture('zh')
+  const db=new Ledger(ledger,{readOnly:true})
+  t.after(()=>db.close())
+  const verify=patch=>reviewedSources({...cut,...patch},task,db)
+  const cue=cut.captions[0]
+  const pair=[{...cue,end:4.5,text:'茶香满屋，'},{...cue,start:4.6,text:'喝一杯\n早茶吧。'}]
+  assert.equal(verify({captions:pair}).language,'zh')
+  for(const captions of [[],[...pair].reverse(),[cue,cue],[{...cue,shotId:'S01'}],
+    [{...cue,shotId:'S03'}],[{...cue,shotId:undefined}],[{...cue,start:2.9}],[{...cue,end:7.1}],
+    [{...cue,text:'茶香满屋，喝两杯早茶吧。'}],[{...cue,text:'茶香满屋喝一杯早茶吧。'}],
+    [{shotId:'S01',start:0,end:1,text:'多出的台词'},cue]]) {
+    assert.throws(()=>verify({captions}),/Caption/)
+  }
+  const [a,b]=cut.clips
+  for(const clips of [[b,a],[a],[a,{...b,sha256:a.sha256}],[a,{...b,seconds:4.25}],
+    [a,{...b,file:a.file}],[a,{...b,shotId:'S01'}]]) assert.throws(()=>verify({clips}),/Clip|count/)
+  assert.throws(()=>verify({language:'en'}),/language/)
+  for(const name of ['brief.json','candidate.'+pin+'.json','review.'+pin+'.json','production-shots.json',
+    'g7.json','authorization-receipt.json','S02.receipt.json','private/S02.dispatch.json']) {
+    const path=join(task,name), original=readFileSync(path)
+    const data=JSON.parse(original)
+    if(name==='authorization-receipt.json') data.binding.digest='a'.repeat(64)
+    else if(name==='private/S02.dispatch.json') data.record.taskId='other'
+    else if(name==='S02.receipt.json') data.sha256='b'.repeat(64)
+    else data.changed=true
+    writeFileSync(path,JSON.stringify(data))
+    assert.throws(()=>verify({}),name)
+    writeFileSync(path,original)
+  }
+  assert.equal(verify({}).digest,pin)
+})
+
+test('a task with an accepted but unsettled shot cannot be used for a formal film',async t=>{
+  const {task,cut,ledger}=await filmFixture('en',true)
+  const db=new Ledger(ledger,{readOnly:true})
+  t.after(()=>db.close())
+  assert.throws(()=>reviewedSources(cut,task,db),/unsettled ledger entry S02/)
+})
 
 test('a same-size portrait with a different digest blocks the entire cut before any output', () => {
   const out = join(dir,'wrong-source')
