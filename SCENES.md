@@ -2,7 +2,7 @@
 
 同一间茶室反复出镜时，先选一张可用的空景图并按机位复用。真实门店或地标需要能核验地点的实拍照片。虚构书房从白天变到夜晚时，可用获准的白天底图制作夜景。普通空镜沿用[原有制作流程](PRODUCTION.md)，无需初始化场景库。
 
-在已安装依赖的 [Edit 固定版本](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/tree/9222ea3982206c53600a175803ce5c0c4fd3ec00) 根目录执行。先完成 [Mini 初始化](INIT.md)，用本机 Node、tsx 和 FFmpeg。公开检索还需要 curl。下文的 `MINI` 为 Mini 源码目录，`DIR` 为本次任务的仓外私有目录，均使用规范绝对路径。
+在已安装依赖的 [Edit 固定版本](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/tree/2e6de55baf2aea281847b98a396f3d87fb40b408) 根目录执行。先完成 [Mini 初始化](INIT.md)，用本机 Node、tsx 和 FFmpeg。公开检索还需要 curl。下文的 `MINI` 为 Mini 源码目录，`DIR` 为本次任务的仓外私有目录，均使用规范绝对路径。
 
 ## 1. 启用并指定镜头
 
@@ -30,7 +30,7 @@ node --import tsx "$MINI/scene.mjs" needs "$DIR"
 
 - `required` 缺图时阻断。只有明确允许无图时才用 `optional`。明确不用图的镜头填 `none` 和原因。
 - 空间、时段和机位相同的必需镜头合为一组。实体地点填 `verified-location`，仅接收已核验地点的实拍照片。虚构空间才可填 `fictional`。不可通过修改真实性或删掉需求绕过缺口。
-- 已有获准原图可直接按 [Edit 库存和单图许可](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/9222ea3982206c53600a175803ce5c0c4fd3ec00/docs/scene-archive.md) 登记 `views`、原件与独立许可。图像摘要可用 `fingerprint` 获取。人物定妆照、商品研究图、检索命中和待审生成图各自保留原用途。
+- 已有获准原图可直接按 [Edit 库存和单图许可](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/2e6de55baf2aea281847b98a396f3d87fb40b408/docs/scene-archive.md) 登记 `views`、原件与独立许可。图像摘要可用 `fingerprint` 获取。人物定妆照、商品研究图、检索命中和待审生成图各自保留原用途。
 
 ```sh
 DRAFT=inventory.json
@@ -117,7 +117,7 @@ node --import tsx "$MINI/scene.mjs" complete "$DIR" --inventory "$DRAFT" --deman
 node --import tsx "$MINI/scene.mjs" review "$DIR" --inventory "$DRAFT" --demand "$ID" --candidate "$CANDIDATE"
 ```
 
-搜索取 `candidates[].id`，生成取回填回执的 `id`，用它设置 `CANDIDATE`。检查 `review` 返回的 `file` 原件，按 [Edit 入库要求](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/9222ea3982206c53600a175803ce5c0c4fd3ec00/docs/ipe-intake.md) 核实并填写 `form` 所指表单。
+搜索取 `candidates[].id`，生成取回填回执的 `id`，用它设置 `CANDIDATE`。检查 `review` 返回的 `file` 原件，按 [Edit 入库要求](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/2e6de55baf2aea281847b98a396f3d87fb40b408/docs/ipe-intake.md) 核实并填写 `form` 所指表单。
 
 1. 核对照片来源、机位、时段、署名和证据编号。真实地点需地点依据。生成和编辑结果始终保留 `generated`。
 2. 核查画面无人、无水印，填写描述、地标保护区和留白区。裁切必须符合 9:16。未指定裁切时由 Edit 在许可范围内自动寻找可用矩形。
@@ -146,7 +146,7 @@ node --import tsx "$MINI/service.mjs" prepare "$DIR"
 
 ## 5. 显式选择阿里云时的预算与恢复
 
-默认不启动收费服务。存在明确授权并指定百炼时，在初始化前把本次出图上限计入 `imageCapFen`，单位为分，缺省为 0。视频 `capFen`、其他费用上界 `otherFen` 和该额度之和须在任务 `taskCapFen` 内。视频签发时整笔保留出图额度。独立日、月用量限制需要共享核算，Mini 无法代算时停止新增付费。正式生产前核实实际价格、模型权限和剩余费用，参照 [Edit 北京百炼说明](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/9222ea3982206c53600a175803ce5c0c4fd3ec00/docs/ipe-aliyun.md)。
+默认不启动收费服务。存在明确授权并指定百炼时，在初始化前把本次出图上限计入 `imageCapFen`，单位为分，缺省为 0。视频 `capFen`、其他费用上界 `otherFen` 和该额度之和须在任务 `taskCapFen` 内。视频签发时整笔保留出图额度。独立日、月用量限制需要共享核算，Mini 无法代算时停止新增付费。正式生产前核实实际价格、模型权限和剩余费用，参照 [Edit 北京百炼说明](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/2e6de55baf2aea281847b98a396f3d87fb40b408/docs/ipe-aliyun.md)。
 
 在受信任的制作子进程中仅向图像任务提供 `IPE_ALIYUN_WORKSPACE_ID`。改图许可的 `provider` 应为 `aliyun`。以下两步不发单。
 

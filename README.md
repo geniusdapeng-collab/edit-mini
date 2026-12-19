@@ -131,6 +131,6 @@ echo '{"intent":"给忙碌的人拍一杯早茶","seconds":14,"style":"晨光，
 ## 文档索引
 
 - **创作与规划**：[写作与初始化](INIT.md) · [高级酷炫运镜 v2](ADVANCED-MOTION.md) · [全片运镜与复盘](MOTION.md) · [年轻力标准](YOUTH.md) · [语言与字幕](LANGUAGE.md)
-- **档案与素材**：[场景图片与场景档案](SCENES.md) · [原任务续修](RESUME.md)
+- **档案与素材**：[场景图片与场景档案](SCENES.md) · [资产搜索与制作](ASSET-SEARCH.md) · [原任务续修](RESUME.md)
 - **评审与交付**：[评审、渲染与恢复](PRODUCTION.md) · [回执与用量](DISPATCH.md) · [无水印规则](WATERMARK.md) · [成片运镜量测](MEASURE.md)
 - **开发与验证**：[运镜编辑](MOTION-EDIT.md) · [实验记录](EXPERIMENTS.md) · [Apache-2.0 许可](LICENSE)
