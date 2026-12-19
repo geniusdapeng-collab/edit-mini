@@ -4,17 +4,17 @@
 
 ## 固定运行环境
 
-使用独立 Node 24 和与上游 [package.json](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/900d92fe78cfae2ec942930b4c737f434d34c0c8/package.json) 对应的 pnpm。新建目录安装，不覆盖已有工作树。下面的准备方式已在本机用本地缓存验证。渲染和后期还需要本机 FFmpeg、ffprobe 及中文字体。参考 [Node SQLite](https://nodejs.org/api/sqlite.html) 和 [FFmpeg 滤镜](https://ffmpeg.org/ffmpeg-filters.html)。
+使用独立 Node 24 和与上游 [package.json](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/747720ca4c3088cad52bd206296adb583d466aea/package.json) 对应的 pnpm。新建目录安装，不覆盖已有工作树。下面的准备方式已在本机用本地缓存验证。渲染和后期还需要本机 FFmpeg、ffprobe 及中文字体。参考 [Node SQLite](https://nodejs.org/api/sqlite.html) 和 [FFmpeg 滤镜](https://ffmpeg.org/ffmpeg-filters.html)。
 
 ```sh
 git clone https://github.com/geniusdapeng-collab/WorkLoom-video-edit.git edit
 cd edit
-git switch --detach 900d92fe78cfae2ec942930b4c737f434d34c0c8
+git switch --detach 747720ca4c3088cad52bd206296adb583d466aea
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm -C packages/industry-contract build
 ```
 
-`studio.mjs` 还接受旧基线 `e88fed26bf661948c65c8003d1d0b2a7db0be77f` 和 `789602ce5cf4011de551280c3127ab01a9458460`。每个项目固定检出和业务空间，勿在途更换。启动前核对 [定价](https://help.aliyun.com/zh/model-studio/happywan)、[模型限制](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)、[上游任务授权](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/900d92fe78cfae2ec942930b4c737f434d34c0c8/docs/video-task-authorization.md)。价格或能力与本仓不同时停止派单并重新评估。
+`studio.mjs` 还接受旧基线 `900d92fe78cfae2ec942930b4c737f434d34c0c8`（10 元项目额度版）、`e88fed26bf661948c65c8003d1d0b2a7db0be77f` 和 `789602ce5cf4011de551280c3127ab01a9458460`；只有新基线 `747720ca4c3088cad52bd206296adb583d466aea` 支持 20 元 HappyWan 项目子额度，旧项目继续使用原检出与原 Mini 版本。每个项目固定检出和业务空间，勿在途更换。启动前核对 [定价](https://help.aliyun.com/zh/model-studio/happywan)、[模型限制](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)、[上游任务授权](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/747720ca4c3088cad52bd206296adb583d466aea/docs/video-task-authorization.md)。价格或能力与本仓不同时停止派单并重新评估。
 
 ## 原任务和场景
 
@@ -63,7 +63,7 @@ node --import tsx "$MINI/service.mjs" recover "$DIR"
 | `accepted` | 有原任务号。查原单，核对供应商秒数、画幅和原片 |
 | `settled` | 本地已按可验证用量入账。复用前逐片校验 SHA-256 和音画，最终结算看云账单 |
 
-SQLite 位于系统用户主目录下的 `.workloom/edit-mini/ledger.sqlite`。同一项目与镜头仅一次占位，文件和目录限当前用户。项目最多 1000 分，含其他费用的任务最多 3000 分，单账本连续 24 小时最多 20000 分，未决金额持续保留。更低外部上限仍须遵守。无法接入已有日、月共享限额时，工具拒绝带非零共享额度设置的提交。保持原账本和目录，不通过移除设置、换账号、换项目或删除预占记录重试。
+SQLite 位于系统用户主目录下的 `.workloom/edit-mini/ledger.sqlite`。同一项目与镜头仅一次占位，文件和目录限当前用户。项目视频子额度最多 2000 分，含其他费用的任务最多 3000 分，单账本连续 24 小时最多 20000 分，未决金额持续保留。更低外部上限仍须遵守。无法接入已有日、月共享限额时，工具拒绝带非零共享额度设置的提交。保持原账本和目录，不通过移除设置、换账号、换项目或删除预占记录重试。旧版 v1/v2 账本首次可写打开会在同一事务升级到 v3，重新放开项目视频额度约束，原项目、占位、任务号、结算与 24 小时限额记录保留。
 
 ## 本地后期
 

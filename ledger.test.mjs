@@ -126,7 +126,7 @@ if (isMainThread) {
 
   test('rejects malformed requests and non-integral money, supports exact Unicode keys', t => {
     const ledger = setup(t).open()
-    for (const change of [{ digest: 'bad' }, { taskCapFen: 3001 }, { capFen: 1001 }, { capFen: 0 },
+    for (const change of [{ digest: 'bad' }, { taskCapFen: 3001 }, { capFen: 2001 }, { capFen: 0 },
       { otherFen: -1 }, { otherFen: 3001 }, { otherFen: 0.3 }, { project: '' },
       { expiresAt: '2026-02-30T00:00:00.000Z' }, { expiresAt: 'tomorrow' },
       { expiresAt: new Date(Date.now() - 100).toISOString() },
@@ -134,7 +134,7 @@ if (isMainThread) {
       assert.throws(() => ledger.bind({ ...scope(), ...change }))
     }
     ledger.bind(scope())
-    for (const fen of [NaN, Infinity, 0, -1, 1001, 300.5, '300', null]) assert.throws(() => ledger.claim(request(fen)))
+    for (const fen of [NaN, Infinity, 0, -1, 2001, 300.5, '300', null]) assert.throws(() => ledger.claim(request(fen)))
     for (const shot of ['', ' x', 'a\0b', '\ud800']) assert.throws(() => ledger.claim(request(1, shot)))
     assert.throws(() => ledger.claim({ ...request(), payloadHash: 'not-a-hash' }))
     assert.equal(ledger.claim(request(1, "镜头'一")), true)
@@ -158,6 +158,71 @@ if (isMainThread) {
     assert.equal(ledger.claim(request(45, 's', 'r')), true)
     assert.throws(() => ledger.claim(request(1, 's2', 'r')), /Task cap/)
     assert.equal(ledger.get('r', 's2'), null)
+  })
+
+  test('20-yuan video sub-cap accepts a 1800-fen film quote and rejects 2001-fen amounts', t => {
+    const ledger = setup(t).open()
+    ledger.bind({ ...scope('twenty'), capFen: 2000 })
+    assert.equal(ledger.claim(request(1800, 'film', 'twenty')), true)
+    assert.throws(() => ledger.claim(request(201, 'next', 'twenty')), /Project cap/)
+    assert.throws(() => ledger.bind({ ...scope('twenty-one'), capFen: 2001 }), /Invalid amount/)
+  })
+
+  test('a populated v2 ledger upgrades in place to v3, preserving charges, orders and dispatch proofs', t => {
+    const { dir, file, open } = setup(t)
+    mkdirSync(join(dir, 'private'), { mode: 0o700 })
+    const expiry = Date.now() + 3600000
+    const old = new DatabaseSync(file)
+    try {
+      old.exec(`
+        PRAGMA application_id=0x454d4c31;
+        PRAGMA user_version=2;
+        CREATE TABLE projects (
+          project TEXT PRIMARY KEY, digest TEXT NOT NULL,
+          capFen INTEGER NOT NULL CHECK(capFen BETWEEN 1 AND 1000),
+          taskCapFen INTEGER NOT NULL CHECK(taskCapFen BETWEEN 1 AND 3000),
+          otherFen INTEGER NOT NULL CHECK(otherFen BETWEEN 0 AND taskCapFen),
+          expires INTEGER NOT NULL
+        ) STRICT;
+        CREATE TABLE charges (
+          project TEXT NOT NULL REFERENCES projects(project), shot TEXT NOT NULL,
+          payloadHash TEXT NOT NULL, quote INTEGER NOT NULL CHECK(quote BETWEEN 1 AND 1000),
+          taskId TEXT UNIQUE, actual INTEGER CHECK(actual BETWEEN 1 AND quote),
+          sha256 TEXT, settled INTEGER, PRIMARY KEY(project, shot),
+          CHECK((actual IS NULL AND sha256 IS NULL AND settled IS NULL) OR
+            (actual IS NOT NULL AND sha256 IS NOT NULL AND settled IS NOT NULL AND taskId IS NOT NULL))
+        ) STRICT;
+        CREATE INDEX settlement_time ON charges(settled);
+        CREATE TABLE dispatch (
+          project TEXT NOT NULL, shot TEXT NOT NULL, started INTEGER NOT NULL,
+          authorizationHash TEXT NOT NULL, publicKey TEXT NOT NULL UNIQUE,
+          PRIMARY KEY(project, shot), FOREIGN KEY(project, shot) REFERENCES charges(project, shot)
+        ) STRICT;
+        INSERT INTO projects VALUES ('p','${digest}',1000,3000,0,${expiry});
+        INSERT INTO charges VALUES ('p','a','${payloadHash}',300,'paid-order',250,'${sha256}',123);
+        INSERT INTO charges VALUES ('p','b','${payloadHash}',300,'pending-order',NULL,NULL,NULL);
+        INSERT INTO dispatch VALUES ('p','a',122,'${digest}','${'a'.repeat(88)}');
+      `)
+    } finally { old.close() }
+    chmodSync(file, 0o600)
+    const ledger = open()
+    assert.equal(ledger.binding('p').capFen, 1000)
+    assert.equal(ledger.get('p','a').fen, 250)
+    assert.equal(ledger.get('p','b').taskId, 'pending-order')
+    ledger.bind({ ...scope('twenty'), capFen: 2000 })
+    assert.equal(ledger.claim(request(1800, 'film', 'twenty')), true)
+    ledger.close()
+    const fixture = new DatabaseSync(file, { readOnly:true })
+    try {
+      assert.equal(fixture.prepare('PRAGMA user_version').get().user_version, 3)
+      assert.equal(fixture.prepare('SELECT count(*) AS n FROM projects').get().n, 2)
+      assert.equal(fixture.prepare('SELECT count(*) AS n FROM charges').get().n, 3)
+      assert.equal(fixture.prepare('SELECT count(*) AS n FROM dispatch').get().n, 1)
+      assert.match(fixture.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='projects'").get().sql,
+        /capFen BETWEEN 1 AND 2000/)
+      assert.match(fixture.prepare("SELECT sql FROM sqlite_schema WHERE type='table' AND name='charges'").get().sql,
+        /quote BETWEEN 1 AND 2000/)
+    } finally { fixture.close() }
   })
 
   test('expired authorization permits exact replay and receipt recovery only', t => {
@@ -319,7 +384,7 @@ if (isMainThread) {
     assert.equal(fs.existsSync(file), false)
   })
 
-  test('v1 read-only inspection, transactional v2 upgrade, old orders and outstanding quotes survive', t => {
+  test('v1 read-only inspection, transactional v3 upgrade, old orders and outstanding quotes survive', t => {
     const { file, open } = setup(t)
     const old = open()
     const binding = scope()
@@ -347,7 +412,7 @@ if (isMainThread) {
     upgraded.close()
     const fixture = new DatabaseSync(file, {readOnly:true})
     try {
-      assert.equal(fixture.prepare('PRAGMA user_version').get().user_version, 2)
+      assert.equal(fixture.prepare('PRAGMA user_version').get().user_version, 3)
       assert.equal(fixture.prepare('SELECT count(*) AS n FROM dispatch').get().n, 0)
     } finally { fixture.close() }
     age(file, 'DROP TABLE dispatch')

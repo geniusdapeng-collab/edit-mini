@@ -72,7 +72,7 @@ test('concurrent writers cannot both proceed, releasing a failed operation permi
 test('the image allocation and pending external charges cannot also fund a video',()=>{
   const owner={capFen:900,imageCapFen:500,otherFen:1600,taskCapFen:3000}
   assert.equal(checkBudget(owner).imageCapFen,500)
-  for(const patch of [{imageCapFen:501},{otherFen:-1},{taskCapFen:3001},{imageCapFen:null},{capFen:1001},{capFen:1.1}]) {
+  for(const patch of [{imageCapFen:501},{otherFen:-1},{taskCapFen:3001},{imageCapFen:null},{capFen:2001},{capFen:1.1}]) {
     assert.throws(()=>checkBudget({...owner,...patch}),/budget/)
   }
 })

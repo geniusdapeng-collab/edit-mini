@@ -7,6 +7,7 @@ import { plan, requireThat as check, sha } from './plan.mjs'
 import { envForTools, privateDir, validateRoute, verifyCheckout, verifyFacts } from './studio.mjs'
 import { decode } from './write.mjs'
 import { checkBudget, currentEdit } from './revisions.mjs'
+import { PROJECT_LIMIT } from './budget.mjs'
 
 const own = Object.hasOwn
 const exists = file => lstatSync(file,{throwIfNoEntry:false}) !== undefined
@@ -39,7 +40,7 @@ function validateOwner(owner, raw, budget) {
     typeof owner.authority === 'string' && owner.authority.trim() &&
     typeof owner.projectId === 'string' && /^[\w-]{8,120}$/.test(owner.projectId),'Owner, intent or project mismatch')
   check(Number.isSafeInteger(owner.capFen) && budget.withinDefaultProjectCap &&
-    budget.quoteFen <= owner.capFen && owner.capFen <= 1000,'Project budget exceeded')
+    budget.quoteFen <= owner.capFen && owner.capFen <= PROJECT_LIMIT,'Project budget exceeded')
   // Preview-only fixtures cannot pass service.qualify. Never populate a missing spending grant.
   if (!['taskCapFen','otherFen','expiresAt','imageCapFen'].some(k=>own(owner,k))) return
   const {expiresAt} = checkBudget(owner)
