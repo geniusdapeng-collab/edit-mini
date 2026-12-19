@@ -58,7 +58,7 @@ Edit Mini 的 `motion.version: 2` 把《高级酷炫运镜方案》做成了主�
 2. `plan.mjs`：`applyMotion` 调 `planAdvancedMotion`，自动选型、成本动态规划、写 8 个字段并生成 `creativeStandard`、`youth`。无任何网络或模型调用。
 3. `prepare` / `motion-edit.mjs`：`enrichMotion` 识别 `edit-mini/motion-v2`，返回 `edit-mini/motion-edit-v2` 的确定性摄影审阅记录，不再把未知的“装置耦合”词汇送入只识别单轴的旧技法路由。原生 Edit `compilePromptPackage`、提示合同和 `verifiedProviderPrompt` 照常走，不能绕过编译硬门槛。
 4. 审阅：每镜 `motion` 依旧要求引用本镜时间轴原文至少四字、核对上下起落幅、digest；另外 `youth` 块必须由独立审阅人填 `pass`、`evidence`、`reason`。`studio.approve` 两者都核对后才冻结 G7。
-5. 生成后：`motion-report.mjs` 仍核对原账、原计划、审核和逐镜 SHA。v2 的复杂路径以 `custom/unknown` 进入测量；二维背景代理只能筛看明显偏差，3D/装置/复合运动通常为 `UNVERIFIED`。`control` 与 `qc` 是验收表，不能把二维测量说成 3D 轨迹已达标。
+5. 生成后**强制门禁**：`motion-report.mjs` 仍核对原账、原计划、审核和逐镜 SHA；v2 的复杂路径以 `custom/unknown` 进入测量，二维背景代理只能筛看明显偏差，3D/装置/复合运动通常为 `UNVERIFIED`。`UNVERIFIED` 不是通过；v2 的正式 `post.mjs --task` 现在会在渲染前重新测量，必须存在绑定本次 `reportDigest` 的 `motion-acceptance.json`，全部镜头有独立审稿人的逐镜通过记录；任何 `DEVIATION` 一票否决。缺文件不会创建输出目录。详见 [MOTION-ACCEPTANCE.md](MOTION-ACCEPTANCE.md)。
 
 ## 连续性、叠加与回退
 
@@ -70,7 +70,7 @@ Edit Mini 的 `motion.version: 2` 把《高级酷炫运镜方案》做成了主�
 ## 离线验证
 
 ```sh
-node --test advanced-motion.test.mjs advanced-workflow.test.mjs
+node --test advanced-motion.test.mjs advanced-workflow.test.mjs motion-gate.test.mjs
 # 有固定 Edit 依赖时，主链路编译测试也会实际运行
 EDIT_ROOT=/absolute/path/to/edit node --test advanced-motion.test.mjs advanced-workflow.test.mjs
 ```

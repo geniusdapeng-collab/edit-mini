@@ -353,14 +353,29 @@ function finish(spec, receipt) {
 export async function renderTask(spec, directory, task) {
   const { Ledger, ledgerPath } = await import('./ledger.mjs')
   const { reviewedSources } = await import('./task-post.mjs')
+  const { readLocal } = await import('./revisions.mjs')
+  const { needsMotionAcceptance, verifyMotionAcceptance } = await import('./motion-gate.mjs')
   const db = new Ledger(ledgerPath(), { readOnly:true })
-  let source
+  let source, motionGate
   try {
     source = reviewedSources(spec, resolve(task), db)
+    const candidate = readLocal(join(task, 'candidate.' + source.digest + '.json'))
+    if (needsMotionAcceptance(candidate)) {
+      // A v2 plan passing the cool quota is not evidence that a single selected
+      // camera move exists in the generated media. Force the post-generation
+      // measurement and its reviewed acceptance into the delivery path.
+      const acceptanceFile = join(task, 'motion-acceptance.json')
+      check(existsSync(acceptanceFile), 'MOTION_ACCEPTANCE_REQUIRED: ' + acceptanceFile)
+      const acceptance = readLocal(acceptanceFile)
+      const { measureTask } = await import('./motion-report.mjs')
+      const report = measureTask(task, spec, db)
+      motionGate = verifyMotionAcceptance({ candidate, report, acceptance, digest: source.digest })
+    }
   } finally {
     db.close()
   }
-  return { ...render({ ...spec, language:source.language }, directory), source }
+  return { ...render({ ...spec, language:source.language }, directory), source,
+    ...(motionGate ? { motionGate } : {}) }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
