@@ -9,7 +9,7 @@ import { assertYouthPlan, verifyYouthReview, YOUTH_STANDARD } from './youth.mjs'
 
 import { currentEdit, currentDraft, immutable, privateDir, progress, readLocal, reviewPath } from './revisions.mjs'
 export { immutable, privateDir }
-export const revisions=[currentEdit,'747720ca4c3088cad52bd206296adb583d466aea','900d92fe78cfae2ec942930b4c737f434d34c0c8','e88fed26bf661948c65c8003d1d0b2a7db0be77f','789602ce5cf4011de551280c3127ab01a9458460']
+export const revisions=[currentEdit,'755f0511bdc10cf03ee842d4964db8b802c1cf45','97686636ace60f43d70557e4671eab9b2fde0442','747720ca4c3088cad52bd206296adb583d466aea','900d92fe78cfae2ec942930b4c737f434d34c0c8','e88fed26bf661948c65c8003d1d0b2a7db0be77f','789602ce5cf4011de551280c3127ab01a9458460']
 export const load=path=>import(pathToFileURL(resolve(path+'.ts')))
 export const video=path=>load('apps/server/src/video/'+path)
 export const read=file=>JSON.parse(readFileSync(file,'utf8'))
@@ -121,6 +121,12 @@ export async function prepare(dir,init=false) {
     check(product.id===raw.product && sha(readFileSync(path))===facts.productSha256 &&
       [product.displayName,...product.aliases??[]].includes(config.product),'product mismatch')
   }
+  let productBindingPin
+  if(product) {
+    const {productPin}=await video('product-binding')
+    productBindingPin=productPin(process.env)
+    check(productBindingPin,'PRODUCT_CONFIG_MISSING: 商品镜头需要已审核的工坊商品图配置')
+  }
   const {scenePin}=await import('./scene.mjs')
   const pin=await scenePin(dir,{...scope,projectId},result.shots)
   const scenes=pin ? await video('scene-binding') : null
@@ -146,9 +152,30 @@ export async function prepare(dir,init=false) {
     const source={shotId:s.id,sceneType:'content',duration:s.seconds,fields,portraits:fields.portraits}
     if(person) source._workloomNarrativePortrait={characterId:person.actor.id,portraitVersion:person.actor.version,
       sceneId:s.id,visible,angles:visible?person.copies.character.angles:[]}
-    return {source,compile:{delivery,model:capabilities,assets:visible?person.assets:[],titleCard:false}}
+    return {source,compile:{delivery,model:capabilities,assets:visible?[...person.assets]:[],titleCard:false}}
   })
   if(person) person.reuse.verifyRealPortraitPromptShots(person.copies,entries,workDir)
+  let productBindingId
+  let productMedia
+  if(productBindingPin) {
+    const {attachProductBindings,productMediaReader}=await video('product-binding')
+    const round=draft.revision+1
+    productBindingId=attachProductBindings(productBindingPin,{...scope,projectId},round,entries)
+    check(productBindingId,'PRODUCT_BINDING_MISSING')
+    productMedia=productMediaReader(process.env,{...scope,projectId},entries.map(entry=>entry.source),round,productBindingId)
+  }
+  if(product && String(product.specs?.appearance??'').includes('眼镜')) for(const entry of entries) {
+    if(!/戴(?:着|上)?\s*千问\s*AI\s*眼镜\s*N1\s*Pro/u.test(String(entry.source.fields.character??''))) continue
+    if(!entry.source.fields.costume.includes('眼镜')) continue
+    entry.source.fields.costume=entry.source.fields.costume.replace(/[^。]*眼镜[^。]*。/u,'')
+    if(process.env.EDIT_PRODUCT_WORN_REFERENCE==='1') {
+      entry.source.fields.consistency='保持参考图同一人的脸型、发型、服装和千问 AI 眼镜 N1 Pro 的外观；忽略照相背景'
+    } else {
+      entry.source.fields.consistency='定妆照只用于同一人的脸型、发型和服装，不采用其中的眼镜；本镜唯一眼镜以商品参考图为准，忽略照相背景'
+      entry.source.fields.negative=entry.source.fields.negative.replace(/。?$/u,'')
+        +'；不沿用定妆照中出现的眼镜，不生成商品参考图之外的眼镜。'
+    }
+  }
   if(pin) scenes.attachSceneBindings(pin,{...scope,projectId},entries)
   if(photography) for(const [i,entry] of entries.entries()) {
     const shot=result.shots[i]
@@ -179,16 +206,20 @@ export async function prepare(dir,init=false) {
     const seconds=entries[i].source.duration
     const scene=entries[i].compile.sceneReference
     const media=scene ? scenes.sceneMedia(pin,scene) : null
-    const urls=[...(entries[i].source.fields.portraits==='NONE'?[]:person.urls),...(media?[media.url]:[])]
+    const reference=entries[i].compile.productReference
+    const product=reference?productMedia(shotId):null
+    const urls=[...(entries[i].source.fields.portraits==='NONE'?[]:person.urls),...(product?[product.url]:[]),...(media?[media.url]:[])]
     const images=entries[i].compile.assets.map(({role,mediaType,bytes,sha256})=>({role,mediaType,bytes,sha256}))
     const req={refId:shotId,prompt,estimatedUnits:seconds,params:{providerModel:model.providerModel,durationSec:seconds,
       resolution:'480p',aspectRatio:'9:16',generateAudio:true,outputFormat:'mp4',referenceImageUrls:urls,
+      ...(product?{productReference:product.purpose}:{}),
       ...(media?{sceneReference:media.purpose}:{}),negativePrompt:fieldValues.negative}}
     const wire=compileProviderRequest(model.provider,req,{workspaceId:process.env.HAPPYWAN_WORKSPACE_ID})
     const text=verifiedProviderPrompt(wire,wire.payloadHash,prompt)
     verifyHappyWanMedia(JSON.parse(wire.bodyJson),images)
     check(Buffer.byteLength(wire.bodyJson)<24_000_000,'request too large')
     const row={shotId,prompt,promptSha256:contract.promptSha256,durationSec:seconds,fields:fieldValues,
+      ...(reference?{productReference:reference}:{}),
       ...(scene?{sceneReference:scene}:{}),
       ...(images.length?{happyWanReferenceImages:images}:{})}
     const motion=result.shots[i].motion
@@ -210,7 +241,8 @@ export async function prepare(dir,init=false) {
     ...(result.youth?{creativeStandard:YOUTH_STANDARD.schema,youth:result.youth}:{}),
     facts,productAppearance:product?.specs?.appearance,persona:person?.tone,promptsSha256,summary,shots:wires.map(w=>w.view)})
   const digest=fingerprint(candidate)
-  const source={projectId,...(pin?{sceneArchiveSha256:pin.sha256}:{}),sourceStageRunId:'g6-'+projectId,promptsSha256,shots:wires.map(w=>w.row)}
+  const source={projectId,...(pin?{sceneArchiveSha256:pin.sha256}:{}),...(productBindingId?{productBindingId,sourceAttempt:draft.revision+1}:{}),
+    sourceStageRunId:'g6-'+projectId,promptsSha256,shots:wires.map(w=>w.row)}
   return {dir,projectId,owner,scope,candidate,digest,source,gate,quality,wires,draft,pin}
 }
 
