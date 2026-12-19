@@ -4,17 +4,17 @@
 
 ## 固定运行环境
 
-使用独立 Node 24 和与上游 [package.json](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/2e6de55baf2aea281847b98a396f3d87fb40b408/package.json) 对应的 pnpm。新建目录安装，不覆盖已有工作树。下面的准备方式已在本机用本地缓存验证。渲染和后期还需要本机 FFmpeg、ffprobe 及中文字体。参考 [Node SQLite](https://nodejs.org/api/sqlite.html) 和 [FFmpeg 滤镜](https://ffmpeg.org/ffmpeg-filters.html)。
+使用独立 Node 24 和与上游 [package.json](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/6cce10d518155b2d1a111544b4d93a33f27826e6/package.json) 对应的 pnpm。新建目录安装，不覆盖已有工作树。下面的准备方式已在本机用本地缓存验证。渲染和后期还需要本机 FFmpeg、ffprobe 及中文字体。参考 [Node SQLite](https://nodejs.org/api/sqlite.html) 和 [FFmpeg 滤镜](https://ffmpeg.org/ffmpeg-filters.html)。
 
 ```sh
 git clone https://github.com/geniusdapeng-collab/WorkLoom-video-edit.git edit
 cd edit
-git switch --detach 2e6de55baf2aea281847b98a396f3d87fb40b408
+git switch --detach 6cce10d518155b2d1a111544b4d93a33f27826e6
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm -C packages/industry-contract build
 ```
 
-`studio.mjs` 还接受旧基线 `9222ea3982206c53600a175803ce5c0c4fd3ec00`（N1 Pro 商品参考固定版，无资产搜索/制作升级）、`97686636ace60f43d70557e4671eab9b2fde0442`（带 N1 Pro 档案，但未接商品参考图）、`755f0511bdc10cf03ee842d4964db8b802c1cf45`（商品图通道初版，未禁止沿用定妆照里的眼镜）、`747720ca4c3088cad52bd206296adb583d466aea`（20 元项目子额度）、`900d92fe78cfae2ec942930b4c737f434d34c0c8`、`e88fed26bf661948c65c8003d1d0b2a7db0be77f` 和 `789602ce5cf4011de551280c3127ab01a9458460`。当前基线 `2e6de55baf2aea281847b98a396f3d87fb40b408` 在 N1 Pro 商品档案、已审商品图 `productReference` 通道和“定妆照不采用其中的眼镜等随身物件”之外，新增了本地资产排序搜索 `rank-search` 与 Assets `studio` 制作引擎的接线；`9222ea3982206c53600a175803ce5c0c4fd3ec00` 保留为 N1 Pro 旧基线。旧项目继续使用原检出与原 Mini 版本。每个项目固定检出和业务空间，勿在途更换。启动前核对 [定价](https://help.aliyun.com/zh/model-studio/happywan)、[模型限制](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)、[上游任务授权](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/2e6de55baf2aea281847b98a396f3d87fb40b408/docs/video-task-authorization.md)。价格或能力与本仓不同时停止派单并重新评估。
+`studio.mjs` 还接受旧基线 `2e6de55baf2aea281847b98a396f3d87fb40b408`（资产搜索/制作基线；G6 为三轮上限）、`9222ea3982206c53600a175803ce5c0c4fd3ec00`（N1 Pro 商品参考固定版，无资产搜索/制作升级）、`97686636ace60f43d70557e4671eab9b2fde0442`（带 N1 Pro 档案，但未接商品参考图）、`755f0511bdc10cf03ee842d4964db8b802c1cf45`（商品图通道初版，未禁止沿用定妆照里的眼镜）、`747720ca4c3088cad52bd206296adb583d466aea`（20 元项目子额度）、`900d92fe78cfae2ec942930b4c737f434d34c0c8`、`e88fed26bf661948c65c8003d1d0b2a7db0be77f` 和 `789602ce5cf4011de551280c3127ab01a9458460`。当前基线 `6cce10d518155b2d1a111544b4d93a33f27826e6` 在 N1 Pro 商品档案、已审商品图 `productReference` 通道和“定妆照不采用其中的眼镜等随身物件”之外，新增了本地资产排序搜索 `rank-search` 与 Assets `studio` 制作引擎的接线，并含 G6 自动修复上限二轮后按显式 waiver 自动放行的修复；`9222ea3982206c53600a175803ce5c0c4fd3ec00` 保留为 N1 Pro 旧基线。旧项目继续使用原检出与原 Mini 版本。每个项目固定检出和业务空间，勿在途更换。启动前核对 [定价](https://help.aliyun.com/zh/model-studio/happywan)、[模型限制](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)、[上游任务授权](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/6cce10d518155b2d1a111544b4d93a33f27826e6/docs/video-task-authorization.md)。价格或能力与本仓不同时停止派单并重新评估。
 
 商品镜头的 `productReference` 走 WorkLoom 的 `product-binding`。服务进程还须设置 `EDIT_ASSET_WORKSHOP_ROOT`（绝对路径）、`EDIT_ASSET_TENANT_ID`、`EDIT_ASSET_WORKSPACE_ID`、`EDIT_PRODUCT_ASSET_ID`、`EDIT_PRODUCT_REVISION_ID`、`EDIT_PRODUCT_VIEW`；`service.mjs` 会把这些变量传给 `render-task-grant`，缺配置时 `prepare` 直接报 `PRODUCT_CONFIG_MISSING`，不会先用纯文本偷偷省掉商品图。
 
