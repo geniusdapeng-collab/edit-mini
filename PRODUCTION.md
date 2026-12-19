@@ -89,3 +89,5 @@ node "$MINI/post.mjs" "$DIR/post.json" "$DIR/master"
 ```
 
 可选 `bgm` 为已获准音乐的本地绝对路径。封面取自干净母版的零基帧。开头 1.4 秒标题叠在动态画面上，保留原声与总时长。下方布局额外生成透明 PNG。检查 `final.mp4`、`cover.png` 和字幕同步后再交付。工具不向社交平台发送内容。成片、封面和透明标题层禁止任何水印、常驻署名或“AI 生成”标签；`credit` 等叠字段会让 `post.mjs` 报 `WATERMARK_FORBIDDEN`，素材署名请写到报告或发布说明，详见[无水印规则](WATERMARK.md)。
+
+`motion.version: 2` 的项目还有一道硬门禁：正式 `post.mjs --task` 会在渲染前重新运行运镜量测，要求 `motion-acceptance.json` 逐镜签认；缺验收、`DEVIATION`、摘要过期都不会创建输出目录。先按 [MOTION-ACCEPTANCE.md](MOTION-ACCEPTANCE.md) 做交付后的实际回放与签认，不能把候选配额当达成证明。

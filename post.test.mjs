@@ -111,7 +111,7 @@ function digest(file) {
 }
 
 // Isolated synthetic video, review and ledger. No account or live task is used.
-async function filmFixture(language, incomplete=false) {
+async function filmFixture(language, incomplete=false, advanced=false) {
   const home=mkdtempSync(join(dir,'fixture-'))
   const task=join(home,'task')
   mkdirSync(join(task,'private'),{recursive:true,mode:0o700})
@@ -134,6 +134,9 @@ async function filmFixture(language, incomplete=false) {
     fields:expand(s,raw.style,null,null,raw),payloadHash:fingerprint(s)}))
   const candidate={schema:'edit-mini/review-v1',projectId,language,brief:{duration:raw.seconds},
     editRevision:currentEdit,draftRevision:0,draftHash:draft.previous,shots,summary:[],promptsSha256:fingerprint(shots)}
+  // Only the delivery gate sees this marker in this fixture: it must stop before
+  // attempting any motion measurement when no signed acceptance exists.
+  if(advanced) candidate.motion={schema:'edit-mini/motion-v2',digest:'f'.repeat(64)}
   const pin=fingerprint(candidate)
   const reviews=shots.map(({shotId,payloadHash})=>({shotId,payloadHash}))
   const approval={reviewer:'test fixture',digest:pin,shots:reviews}
@@ -204,6 +207,20 @@ test('formal CLI checks settled sources, renders two English rows and keeps the 
   assert.throws(run,/SHA-256 mismatch/)
   assert.ok(!existsSync(out))
   assert.equal(digest(ledger),before)
+})
+
+test('formal advanced-motion v2 post is blocked without a post-generation motion acceptance',async()=>{
+  const {home,task,cut}=await filmFixture('zh',false,true)
+  const out=join(home,'master-advanced'), input=join(home,'post-advanced.json')
+  writeFileSync(input,JSON.stringify(cut))
+  const setup=join(home,'fixture-home.mjs')
+  writeFileSync(setup, "import os from 'node:os'\nimport {syncBuiltinESMExports} from 'node:module'\n"+
+    "os.userInfo=()=>({homedir:import.meta.dirname})\nsyncBuiltinESMExports()\n")
+  assert.throws(()=>execFileSync(process.execPath,['--import',setup,
+    fileURLToPath(new URL('./post.mjs',import.meta.url)),input,out,'--task',task],
+    {env:{PATH:process.env.PATH,HOME:home},encoding:'utf8',timeout:60000,stdio:'pipe'}),
+  /MOTION_ACCEPTANCE_REQUIRED/)
+  assert.equal(existsSync(out),false)
 })
 
 test('formal cuts reject missing, altered, reordered, extra or misplaced dialogue and stale media evidence',async t=>{

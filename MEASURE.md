@@ -2,7 +2,7 @@
 
 复盘供剪辑和摄影审核者定位需要重看的镜头。先读每镜的 `status`、`reasons` 和分段结果，再回看这些帧附近的原声与动作，最后连播切点两侧。没有任何结果会触发付费、重拍、裁片或改变原有结算。
 
-启用[高级酷炫运镜 v2](ADVANCED-MOTION.md)时，每镜的 `motion_id`、轨迹、装置和 QC 门限以候选及计划为准，`motion-report` 会保留 `motion_id` 供查找。v2 在测量入口使用兼容值 `mode:"custom"`、`direction:"unknown"`，所以二维光流代理通常只给 `UNVERIFIED`；它不能证明螺旋、FPV、阵列或虚拟制片的 3D 轨迹已达标。不要把 `UNVERIFIED` 当成通过，也不要用本工具替代逐镜目视审阅。
+启用[高级酷炫运镜 v2](ADVANCED-MOTION.md)时，每镜的 `motion_id`、轨迹、装置和 QC 门限以候选及计划为准，`motion-report` 会保留 `motion_id` 供查找。v2 在测量入口使用兼容值 `mode:"custom"`、`direction:"unknown"`，所以二维光流代理通常只给 `UNVERIFIED`；它不能证明螺旋、FPV、阵列或虚拟制片的 3D 轨迹已达标。不要把 `UNVERIFIED` 当成通过，也不要用本工具替代逐镜目视审阅。v2 的正式后期必须按 [MOTION-ACCEPTANCE.md](MOTION-ACCEPTANCE.md) 逐镜签认 `motion-acceptance.json`，`post.mjs --task` 会在渲染前重新测量并拒绝缺签、过期或 `DEVIATION` 的输入；报告新增 `reportDigest` 与 `acceptanceTemplate`。
 
 ## 运行与输入
 

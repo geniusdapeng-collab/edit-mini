@@ -83,7 +83,7 @@ Edit Mini 不是一个“大模型 + 一条 prompt”，而是六层相互咬合
 | **档案与证据** | `init.mjs`、`scene.mjs`、`studio.mjs` | 绑定人物、商品、场景、授权、事实来源与参考图；拒绝未经证实的身份和卖点 |
 | **原生编译与审阅** | 固定版本的 [WorkLoom Video Edit](https://github.com/geniusdapeng-collab/WorkLoom-video-edit)、`service.mjs` | 把结构化字段编译成上游要求的原生请求；执行独立审阅和提交前门禁 |
 | **账本与恢复** | `ledger.mjs`、`dispatch.mjs`、`revisions.mjs` | SQLite 预算账本、幂等任务号、防重复派单、追加式版本和原任务续修 |
-| **后期与量测** | `post.mjs`、`motion-report.mjs`、`measure-motion.py` | 输出字幕成片/无字幕母版/封面；复核镜内运动与成片交付证据 |
+| **后期与量测** | `post.mjs`、`motion-report.mjs`、`measure-motion.py` | 输出字幕成片/无字幕母版/封面；v2 强制逐镜运镜验收（[MOTION-ACCEPTANCE](MOTION-ACCEPTANCE.md)），无验收不发布 |
 
 数据只在本地按阶段落盘：创作输入、分镜版本、证据包、审核记录、预占账本、成片与复盘彼此指认。网络只用于已批准的模型/素材服务；不依赖远程数据库或常驻服务。Mini 自身的预算上限与上游 HappyWan 的项目上限一起生效。
 

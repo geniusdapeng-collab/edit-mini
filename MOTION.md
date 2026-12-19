@@ -40,6 +40,8 @@ node "$MINI/motion-report.mjs" "$DIR/post.json" --task "$DIR" > "$DIR/motion-rep
 
 先看 `review` 和 `shots[].beats`，再回放 `cuts` 两侧。报告没有付款、改账或重拍权限。置信度、画面方向和对焦代理的限制详见[测量说明](MEASURE.md)。系统不判定真人身份、建筑真伪、精确对焦距离或听觉节拍，不接收视频参考和轨迹坐标。
 
+**v2 的交付不是报告写完就结束。** `motion-report.json` 会附带 `reportDigest` 与待填的 `acceptanceTemplate`；必须把后者另存为 `motion-acceptance.json`，由审稿人看过实际结算原片后逐镜签认，`post.mjs --task` 才允许开始渲染。任何 `DEVIATION` 直接拒绝；`UNVERIFIED` 必须有逐镜人工证据，不能拿选型配额当达成证明。完整门禁规则与 JSON 示例见 [MOTION-ACCEPTANCE.md](MOTION-ACCEPTANCE.md)。
+
 ## 离线回归
 
 在 Mini 根目录设置好 `EDIT_ROOT` 后运行。检查有无跳过项。集成测试使用临时本地项目和合成素材，不需要生产凭据。

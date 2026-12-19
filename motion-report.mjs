@@ -10,6 +10,7 @@ import { readLocal, safeError, currentDraft, reviewPath } from './revisions.mjs'
 import { plan, sha, fingerprint, requireThat as check } from './plan.mjs'
 import { verifyMotionReview, versionFile } from './studio.mjs'
 import { validateMedia } from './service.mjs'
+import { motionAcceptanceTemplate, needsMotionAcceptance } from './motion-gate.mjs'
 import { isDeepStrictEqual } from 'node:util'
 
 export function measureTask(dir,spec,db) {
@@ -44,12 +45,17 @@ export function measureTask(dir,spec,db) {
     check(report.schema==='edit-mini/measurement-v1' && report.shots.length===clips.length &&
       report.shots.every((s,i)=>s.shotId===clips[i].shotId && s.sha256===clips[i].sha256),
       'Measurement source mismatch')
-    return {...report,source,motionDigest:candidate.motion.digest,
+    const measured={...report,source,motionDigest:candidate.motion.digest,
       review:clips.map(({shotId,motion:m},i)=>({shotId,mode:m.mode,direction:m.direction,cue:m.cue,
         ...(m.motion_id?{motion_id:m.motion_id,name:m.name}:{}),
         opening:m.opening,landing:m.landing,match:m.incoming?.match??null,
         nextOpening:clips[i+1]?.motion.opening??null,status:report.shots[i].status})),
       visualReview:'required',paidCalls:0}
+    const reportDigest=fingerprint(measured)
+    const withDigest={...measured,reportDigest}
+    return needsMotionAcceptance(candidate)
+      ? {...withDigest,acceptanceTemplate:motionAcceptanceTemplate(candidate,withDigest,source.digest)}
+      : withDigest
   } finally { rmSync(root,{recursive:true,force:true}) }
 }
 
