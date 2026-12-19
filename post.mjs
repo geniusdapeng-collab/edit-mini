@@ -1,4 +1,5 @@
 // Local portrait-video finishing. No shell, network input, provider or uploaded font.
+// Hard product rule: never add a watermark, persistent credit or AI-generated badge.
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, constants, copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync,
@@ -12,9 +13,23 @@ const RATE = 48000
 const local = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,mp3,wav,flac,aiff,ogg,matroska,webm']
 const audio = 'aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo'
 const INTRO = 1.4
+export const WATERMARK_FORBIDDEN_FIELDS = Object.freeze([
+  'credit','credits','watermark','watermarkText','watermarkImage','logo','badge','aiLabel','aiBadge','stamp'
+])
+const AI_OVERLAY_LABEL = /AI\s*生成|由\s*AI\s*(?:生成|制作|创作)|人工智能\s*生成|AIGC|AI[-\s]?generated|generated\s+by\s+AI/iu
 
 function check(ok, message) {
   if (!ok) throw new Error(message)
+}
+
+export function assertNoWatermark(spec) {
+  check(spec && typeof spec === 'object' && !Array.isArray(spec), 'Missing post specification')
+  for (const key of WATERMARK_FORBIDDEN_FIELDS) check(spec[key] === undefined, 'WATERMARK_FORBIDDEN ' + key)
+  const overlays = [['title',spec.title], ['kicker',spec.kicker],
+    ...(Array.isArray(spec.captions) ? spec.captions.map(cue => ['caption',cue?.text]) : [])]
+  for (const [field,value] of overlays) if (typeof value === 'string' && AI_OVERLAY_LABEL.test(value))
+    throw new Error('WATERMARK_FORBIDDEN ' + field + ' AI label')
+  return true
 }
 
 function run(command, args, cwd) {
@@ -97,6 +112,7 @@ export function captionText(text) {
 
 export function validate(spec) {
   check(Array.isArray(spec?.clips) && spec.clips.length, 'Missing clips')
+  assertNoWatermark(spec)
   check(spec.language === undefined || ['zh','en'].includes(spec.language), 'Expected zh or en language')
   const english = spec.language === 'en'
   let frames = 0
@@ -116,7 +132,6 @@ export function validate(spec) {
   label(spec.title, english ? 28 : 16, 'title')
   if (english) wordLines(spec.title, 14)
   label(spec.kicker, 18, 'kicker')
-  if (spec.credit !== undefined) label(spec.credit, 14, 'credit')
   check(Array.isArray(spec.captions), 'Missing captions')
   let last = 0
   for (const cap of spec.captions) {
@@ -222,7 +237,6 @@ function subtitles(spec, size, seconds, cover) {
     draw(2, 0, INTRO, '\\an4' + at(31,y + 20 + fs * (i + 0.5)) + intro + shadow +
       (i || (lower && title.length === 1) ? amber : '') + '\\fs' + fs, t)
   })
-  if (spec.credit) draw(3, 0, seconds, '\\an4' + at(35,43) + shadow + '\\fs16', spec.credit)
   if (!cover) for (const { start, end, text } of spec.captions) {
     const rows = lines(text, 15, spec.language)
     const rowWidth = Math.max(...rows.map(t => widthUnits(t, spec.language)))
@@ -330,7 +344,7 @@ function finish(spec, receipt) {
     // Publish the playable file last. Hard links refuse to overwrite any existing output.
     for (const name of files) linkSync(join(work,name),join(out,name))
     return { ...receipt, width: size.width, height: size.height,
-      fps: FPS, frames: seconds * FPS, titleOverlaySeconds: INTRO, bgm: spec.bgm !== undefined }
+      fps: FPS, frames: seconds * FPS, titleOverlaySeconds: INTRO, bgm: spec.bgm !== undefined, watermarkFree: true }
   } finally {
     rmSync(work, { recursive: true, force: true })
   }
