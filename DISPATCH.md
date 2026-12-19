@@ -25,7 +25,7 @@ node --import tsx "$MINI/service.mjs" recover "$DIR"
 
 状态中的 `authorizationExpired` 表示本地授权时间是否已过。未发单镜头遇到同项目的未决预占时，`blockedBy` 指向该镜，先按 `nextAction` 核对。过期后可以取回原单，不能继续送新订单。
 
-缺账、账本与本地文件不符、签名异常、原授权发生变化或任务号已被其他镜头占用时停止操作，保留现场对账。无任务号的未决镜头会拦住同项目后续新提交。网络超时、普通 HTTP 错误和异常文本都不会退还预算。拒收分类只采用固定 Edit 适配器的 [happyWanRejectionSummary](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/747720ca4c3088cad52bd206296adb583d466aea/apps/server/src/video/gen/providers.ts#L237-L302) 并再检查允许的格式，不保存原始响应、错误正文、请求体或鉴权信息。
+缺账、账本与本地文件不符、签名异常、原授权发生变化或任务号已被其他镜头占用时停止操作，保留现场对账。无任务号的未决镜头会拦住同项目后续新提交。网络超时、普通 HTTP 错误和异常文本都不会退还预算。拒收分类只采用固定 Edit 适配器的 [happyWanRejectionSummary](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/97686636ace60f43d70557e4671eab9b2fde0442/apps/server/src/video/gen/providers.ts#L237-L302) 并再检查允许的格式，不保存原始响应、错误正文、请求体或鉴权信息。
 
 ## 回执如何核验
 

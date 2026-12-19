@@ -4,17 +4,17 @@
 
 ## 固定运行环境
 
-使用独立 Node 24 和与上游 [package.json](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/747720ca4c3088cad52bd206296adb583d466aea/package.json) 对应的 pnpm。新建目录安装，不覆盖已有工作树。下面的准备方式已在本机用本地缓存验证。渲染和后期还需要本机 FFmpeg、ffprobe 及中文字体。参考 [Node SQLite](https://nodejs.org/api/sqlite.html) 和 [FFmpeg 滤镜](https://ffmpeg.org/ffmpeg-filters.html)。
+使用独立 Node 24 和与上游 [package.json](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/97686636ace60f43d70557e4671eab9b2fde0442/package.json) 对应的 pnpm。新建目录安装，不覆盖已有工作树。下面的准备方式已在本机用本地缓存验证。渲染和后期还需要本机 FFmpeg、ffprobe 及中文字体。参考 [Node SQLite](https://nodejs.org/api/sqlite.html) 和 [FFmpeg 滤镜](https://ffmpeg.org/ffmpeg-filters.html)。
 
 ```sh
 git clone https://github.com/geniusdapeng-collab/WorkLoom-video-edit.git edit
 cd edit
-git switch --detach 747720ca4c3088cad52bd206296adb583d466aea
+git switch --detach 97686636ace60f43d70557e4671eab9b2fde0442
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm -C packages/industry-contract build
 ```
 
-`studio.mjs` 还接受旧基线 `900d92fe78cfae2ec942930b4c737f434d34c0c8`（10 元项目额度版）、`e88fed26bf661948c65c8003d1d0b2a7db0be77f` 和 `789602ce5cf4011de551280c3127ab01a9458460`；只有新基线 `747720ca4c3088cad52bd206296adb583d466aea` 支持 20 元 HappyWan 项目子额度，旧项目继续使用原检出与原 Mini 版本。每个项目固定检出和业务空间，勿在途更换。启动前核对 [定价](https://help.aliyun.com/zh/model-studio/happywan)、[模型限制](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)、[上游任务授权](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/747720ca4c3088cad52bd206296adb583d466aea/docs/video-task-authorization.md)。价格或能力与本仓不同时停止派单并重新评估。
+`studio.mjs` 还接受旧基线 `747720ca4c3088cad52bd206296adb583d466aea`（20 元项目子额度，无 N1 Pro 商品档案）、`900d92fe78cfae2ec942930b4c737f434d34c0c8`（10 元项目额度版）、`e88fed26bf661948c65c8003d1d0b2a7db0be77f` 和 `789602ce5cf4011de551280c3127ab01a9458460`。只有新基线 `97686636ace60f43d70557e4671eab9b2fde0442` 带本次千问 AI 眼镜 N1 Pro 商品档案；旧项目继续使用原检出与原 Mini 版本。每个项目固定检出和业务空间，勿在途更换。启动前核对 [定价](https://help.aliyun.com/zh/model-studio/happywan)、[模型限制](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)、[上游任务授权](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/97686636ace60f43d70557e4671eab9b2fde0442/docs/video-task-authorization.md)。价格或能力与本仓不同时停止派单并重新评估。
 
 ## 原任务和场景
 

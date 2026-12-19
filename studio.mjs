@@ -9,7 +9,7 @@ import { assertYouthPlan, verifyYouthReview, YOUTH_STANDARD } from './youth.mjs'
 
 import { currentEdit, currentDraft, immutable, privateDir, progress, readLocal, reviewPath } from './revisions.mjs'
 export { immutable, privateDir }
-export const revisions=[currentEdit,'900d92fe78cfae2ec942930b4c737f434d34c0c8','e88fed26bf661948c65c8003d1d0b2a7db0be77f','789602ce5cf4011de551280c3127ab01a9458460']
+export const revisions=[currentEdit,'747720ca4c3088cad52bd206296adb583d466aea','900d92fe78cfae2ec942930b4c737f434d34c0c8','e88fed26bf661948c65c8003d1d0b2a7db0be77f','789602ce5cf4011de551280c3127ab01a9458460']
 export const load=path=>import(pathToFileURL(resolve(path+'.ts')))
 export const video=path=>load('apps/server/src/video/'+path)
 export const read=file=>JSON.parse(readFileSync(file,'utf8'))
