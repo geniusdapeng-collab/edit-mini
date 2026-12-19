@@ -4,17 +4,21 @@
 
 ## 固定运行环境
 
-使用独立 Node 24 和与上游 [package.json](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/97686636ace60f43d70557e4671eab9b2fde0442/package.json) 对应的 pnpm。新建目录安装，不覆盖已有工作树。下面的准备方式已在本机用本地缓存验证。渲染和后期还需要本机 FFmpeg、ffprobe 及中文字体。参考 [Node SQLite](https://nodejs.org/api/sqlite.html) 和 [FFmpeg 滤镜](https://ffmpeg.org/ffmpeg-filters.html)。
+使用独立 Node 24 和与上游 [package.json](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/9222ea3982206c53600a175803ce5c0c4fd3ec00/package.json) 对应的 pnpm。新建目录安装，不覆盖已有工作树。下面的准备方式已在本机用本地缓存验证。渲染和后期还需要本机 FFmpeg、ffprobe 及中文字体。参考 [Node SQLite](https://nodejs.org/api/sqlite.html) 和 [FFmpeg 滤镜](https://ffmpeg.org/ffmpeg-filters.html)。
 
 ```sh
 git clone https://github.com/geniusdapeng-collab/WorkLoom-video-edit.git edit
 cd edit
-git switch --detach 97686636ace60f43d70557e4671eab9b2fde0442
+git switch --detach 9222ea3982206c53600a175803ce5c0c4fd3ec00
 pnpm install --frozen-lockfile --ignore-scripts
 pnpm -C packages/industry-contract build
 ```
 
-`studio.mjs` 还接受旧基线 `747720ca4c3088cad52bd206296adb583d466aea`（20 元项目子额度，无 N1 Pro 商品档案）、`900d92fe78cfae2ec942930b4c737f434d34c0c8`（10 元项目额度版）、`e88fed26bf661948c65c8003d1d0b2a7db0be77f` 和 `789602ce5cf4011de551280c3127ab01a9458460`。只有新基线 `97686636ace60f43d70557e4671eab9b2fde0442` 带本次千问 AI 眼镜 N1 Pro 商品档案；旧项目继续使用原检出与原 Mini 版本。每个项目固定检出和业务空间，勿在途更换。启动前核对 [定价](https://help.aliyun.com/zh/model-studio/happywan)、[模型限制](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)、[上游任务授权](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/97686636ace60f43d70557e4671eab9b2fde0442/docs/video-task-authorization.md)。价格或能力与本仓不同时停止派单并重新评估。
+`studio.mjs` 还接受旧基线 `97686636ace60f43d70557e4671eab9b2fde0442`（带 N1 Pro 档案，但未接商品参考图）、`755f0511bdc10cf03ee842d4964db8b802c1cf45`（商品图通道初版，未禁止沿用定妆照里的眼镜）、`747720ca4c3088cad52bd206296adb583d466aea`（20 元项目子额度）、`900d92fe78cfae2ec942930b4c737f434d34c0c8`、`e88fed26bf661948c65c8003d1d0b2a7db0be77f` 和 `789602ce5cf4011de551280c3127ab01a9458460`。只有新基线 `9222ea3982206c53600a175803ce5c0c4fd3ec00` 同时带 N1 Pro 商品档案、已审商品图 `productReference` 通道，并明确写着“定妆照不采用其中的眼镜等随身物件”（旧版会沿用人物定妆照里的旧眼镜）；旧项目继续使用原检出与原 Mini 版本。每个项目固定检出和业务空间，勿在途更换。启动前核对 [定价](https://help.aliyun.com/zh/model-studio/happywan)、[模型限制](https://help.aliyun.com/zh/model-studio/happywan-video-generation-api-reference)、[上游任务授权](https://github.com/geniusdapeng-collab/WorkLoom-video-edit/blob/9222ea3982206c53600a175803ce5c0c4fd3ec00/docs/video-task-authorization.md)。价格或能力与本仓不同时停止派单并重新评估。
+
+商品镜头的 `productReference` 走 WorkLoom 的 `product-binding`。服务进程还须设置 `EDIT_ASSET_WORKSHOP_ROOT`（绝对路径）、`EDIT_ASSET_TENANT_ID`、`EDIT_ASSET_WORKSPACE_ID`、`EDIT_PRODUCT_ASSET_ID`、`EDIT_PRODUCT_REVISION_ID`、`EDIT_PRODUCT_VIEW`；`service.mjs` 会把这些变量传给 `render-task-grant`，缺配置时 `prepare` 直接报 `PRODUCT_CONFIG_MISSING`，不会先用纯文本偷偷省掉商品图。
+
+商品要上身（眼镜、服装、鞋帽等）时，**先做“已上身”的 HappyWan 人物参考**：用图像试穿/试戴，或用 HappyWan 官方视频编辑 `reference_task_type:"edit"` 把旧物件换成目标商品，抽帧验收后再作为 manifest 的人物参考。此时传 `EDIT_PRODUCT_WORN_REFERENCE=1`（prepare/check/first/run 都要带）：`studio` 会删除人物服装字段中的旧眼镜句、把 consistency 写成“保持参考图同一人的脸型、发型、服装和 N1 Pro 的外观”，且不追加“不沿用定妆照眼镜”的否定。没有已上身参考时，不能只靠商品图和提示词硬解参考冲突；`productReference` 是外观参考，不会覆盖人物定妆照里原有的旧配饰。
 
 ## 原任务和场景
 

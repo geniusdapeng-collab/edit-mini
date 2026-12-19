@@ -37,7 +37,9 @@ export async function qualify(ctx) {
   immutable(path,params)
   const env=envForTools()
   for(const name of ['HR_WORK_DIR','HR_PORTRAIT_REUSE_MANIFEST','HR_REAL_PORTRAIT_MANIFEST_SHA256',
-    'HR_REAL_PORTRAIT_TASK_ID','HAPPYWAN_WORKSPACE_ID','PII_SALT']) if(process.env[name]) env[name]=process.env[name]
+    'HR_REAL_PORTRAIT_TASK_ID','HAPPYWAN_WORKSPACE_ID','PII_SALT','EDIT_ASSET_WORKSHOP_ROOT',
+    'EDIT_PRODUCT_ASSET_ID','EDIT_PRODUCT_REVISION_ID','EDIT_PRODUCT_VIEW','EDIT_ASSET_TENANT_ID','EDIT_ASSET_WORKSPACE_ID'])
+    if(process.env[name]) env[name]=process.env[name]
   if(ctx.pin) {
     env.HR_SCENE_ARCHIVE_MANIFEST=ctx.pin.path
     env.HR_SCENE_ARCHIVE_SHA256=ctx.pin.sha256
