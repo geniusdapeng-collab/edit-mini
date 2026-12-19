@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { captionText, render, validate, wordLines } from './post.mjs'
+import { assertNoWatermark, captionText, render, validate, wordLines } from './post.mjs'
 import { expand, fingerprint, plan } from './plan.mjs'
 import { Ledger } from './ledger.mjs'
 import { processShot } from './dispatch.mjs'
@@ -19,7 +19,7 @@ const second = join(dir, 'second.mp4')
 const silent = join(dir, 'no audio.mp4')
 const music = join(dir, 'loop.wav')
 const spec = { clips: [{ file:first, seconds:2 }, { file:second, seconds:2 }],
-  title: '听见春天\n遇见好时光', kicker: '清晨 · 每日一刻', credit: '旅途记录',
+  title: '听见春天\n遇见好时光', kicker: '清晨 · 每日一刻',
   captions: [{ start:0, end:1.2, text:'风吹过树梢的声音。' },
     { start:2.1, end:3.5, text:'有时只需要停一停，\n就能听见这座城市的心跳。' }] }
 
@@ -47,6 +47,17 @@ test('timeline, 24 fps frame alignment, exact limits and special characters', ()
     { captions:[{start:-1,end:3,text:'早'}] }, { captions:[{start:1,end:4.2,text:'晚'}] },
     { captions:[{start:1,end:1,text:'零'}] }, { captions:[spec.captions[0],spec.captions[0]] }]) {
     assert.throws(() => validate({ ...spec, ...patch }))
+  }
+})
+
+test('watermark fields and AI-generated labels are forbidden in every post spec', () => {
+  assert.equal(assertNoWatermark(spec), true)
+  for (const key of ['credit','watermark','watermarkText','logo','badge','aiLabel','aiBadge','stamp']) {
+    assert.throws(() => validate({ ...spec, [key]: 'AI 生成' }), new RegExp('WATERMARK_FORBIDDEN ' + key))
+  }
+  for (const patch of [{ title: 'AI 生成' }, { kicker: '由 AI 生成' }, { title: 'AI-generated film' },
+    { captions: [{ ...spec.captions[0], text: '本片由人工智能生成' }] }]) {
+    assert.throws(() => validate({ ...spec, ...patch }), /WATERMARK_FORBIDDEN/)
   }
 })
 
@@ -157,7 +168,7 @@ async function filmFixture(language, incomplete=false) {
       immutable(join(task,shotId+'.receipt.json'),{shotId,seconds,...db.get(projectId,shotId)})
     }
   } finally {db.close()}
-  const cut={title:'Morning Rituals',kicker:'Tea',credit:'Sound',clips,
+  const cut={title:'Morning Rituals',kicker:'Tea',clips,
     captions:[{shotId:'S02',start:3.1,end:6.9,text:line}]}
   return {home,task,cut,ledger,pin}
 }
@@ -291,6 +302,7 @@ test('CLI preserves programme audio, loops music and burns captions without a fi
   ], { encoding:'utf8',timeout:60000 }))
   assert.deepEqual([receipt.width,receipt.height,receipt.fps,receipt.frames,receipt.seconds],[480,832,24,96,4])
   assert.deepEqual([receipt.titlePosition,receipt.coverFrame,receipt.verifiedClips],['upper',0,0])
+  assert.equal(receipt.watermarkFree,true)
   assert.deepEqual(readdirSync(out).sort(),['clean.mp4','cover.png','final.mp4'])
   const clean = join(out,'clean.mp4')
   const final = join(out,'final.mp4')
@@ -305,7 +317,7 @@ test('CLI preserves programme audio, loops music and burns captions without a fi
   assert.ok(diff(frame(cover,0),bare,600,680)<3, 'caption omitted from cover')
   assert.ok(diff(later,bare,105,250)<3, 'title gone')
   assert.ok(diff(later,bare,31,56,372,446)<3,'no fixed badge after opening')
-  assert.ok(diff(later,bare,31,56,35,150)>4,'explicit credit remains')
+  assert.ok(diff(later,bare,31,56,35,150)<3,'no persistent credit or watermark after opening')
   assert.ok(diff(frame(final,3.95),frame(clean,3.95),300,480)>25, 'fade to black')
   for (const [time,hz] of [[0.5,440],[2.5,660]]) {
     const voice = level(final,time,hz)
@@ -339,9 +351,9 @@ test('punctuated input matches clean caption pixels and punctuation alone paints
   assert.ok(diff(frame(join(a,'final.mp4'),1.6),frame(join(a,'clean.mp4'),1.6),590,690)<3)
 })
 
-test('single clip with no music, captions or credit preserves the source tone', () => {
+test('single clip with no music or captions preserves the source tone', () => {
   const out = join(dir,'single')
-  const receipt = render({ ...spec, credit:undefined, clips:[spec.clips[0]], captions:[] },out)
+  const receipt = render({ ...spec, clips:[spec.clips[0]], captions:[] },out)
   assert.equal(receipt.bgm,false)
   assert.equal(receipt.frames,48)
   assert.ok(level(join(out,'final.mp4'),0.5,440)>0.02)
@@ -358,7 +370,7 @@ test('lower title leaves the face clear, keeps motion and sound, and uses only f
   const out = join(dir,'lower')
   const clips = [{file:intro,seconds:2,sha256:digest(intro).toUpperCase()},
     {file:moving,seconds:4,sha256:digest(moving)}]
-  const receipt = render({ ...spec, clips, titlePosition:'lower', coverFrame:132, credit:undefined,
+  const receipt = render({ ...spec, clips, titlePosition:'lower', coverFrame:132,
     captions:[{start:0,end:1.15,text:'路过湖边，\n听见风声。'}] },out)
   assert.deepEqual([receipt.titlePosition,receipt.coverFrame,receipt.verifiedClips,
     receipt.titleOverlaySeconds,receipt.frames,receipt.seconds],['lower',132,2,1.4,144,6])

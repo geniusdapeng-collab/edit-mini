@@ -2,7 +2,7 @@
 
 **制作适合年轻人喜欢内容的系统。** Edit Mini 是为本机短片制作准备的轻量命令行工具：朝气、真诚、行动感，不端架子、不堆烂梗、不说教。每镜写清主体、是否有人出镜、地点、动作和台词，就能得到分镜、整秒时间轴和可读的提示词。另有六项可选控制。商品证据、肖像、预算和交付规格由独立步骤核验。
 
-[年轻力标准](YOUTH.md) · [高级酷炫运镜 v2](ADVANCED-MOTION.md) · [全片运镜与复盘](MOTION.md) · [写作与初始化](INIT.md) · [原任务续修](RESUME.md) · [场景图片](SCENES.md) · [语言与字幕](LANGUAGE.md) · [回执与用量](DISPATCH.md) · [评审、渲染与恢复](PRODUCTION.md) · [实验记录](EXPERIMENTS.md) · [Apache-2.0](LICENSE)
+[年轻力标准](YOUTH.md) · [高级酷炫运镜 v2](ADVANCED-MOTION.md) · [无水印规则](WATERMARK.md) · [全片运镜与复盘](MOTION.md) · [写作与初始化](INIT.md) · [原任务续修](RESUME.md) · [场景图片](SCENES.md) · [语言与字幕](LANGUAGE.md) · [回执与用量](DISPATCH.md) · [评审、渲染与恢复](PRODUCTION.md) · [实验记录](EXPERIMENTS.md) · [Apache-2.0](LICENSE)
 
 **已有项目升级前**，请先看[共用账本的升级顺序](DISPATCH.md#共用账本的升级顺序)。首次可写打开会升级旧账本，同一账户下的项目需一起使用新版 Mini，分别保留各自的 Edit 检出。
 
@@ -59,7 +59,7 @@ node motion-preview.mjs example.json
 - **原任务续修**先用 `status` 查看失败阶段和逐镜处理建议。用 `revise` 追加改稿，或用 `resume` 补齐原交接。变更比较保留旧意见，新候选仍需独立复核。
 - **正式制作**使用固定版本的 [WorkLoom Video Edit](https://github.com/geniusdapeng-collab/WorkLoom-video-edit)、其锁定依赖、合法素材和操作者的实际授权。参见 [INIT.md](INIT.md)。在 Mini 的本机工作流里，原生编译器仍接收 25 个位置，包含自动推导的服装、参考图、拍摄与交付约束。
 - **复核与提交**用 `service.mjs` 保存逐镜审核依据、绑定请求和查询原任务。只有 `first`、`run` 可提交新的视频订单。详见 [PRODUCTION.md](PRODUCTION.md)。
-- **本地后期**可以独立运行 `post.mjs`。需要 FFmpeg、ffprobe、libass、libx264 和中文字体。已有 Mini 项目时用 `--task DIR` 核验逐镜原件和字幕来源。默认输出干净母版、封面与字幕成片。下方标题模式还输出透明标题层。[字幕](LANGUAGE.md)按原稿校验，显示时去掉标点。成片、封面和透明标题层不再自动添加右上角的“AI 生成”角标。
+- **本地后期**可以独立运行 `post.mjs`。需要 FFmpeg、ffprobe、libass、libx264 和中文字体。已有 Mini 项目时用 `--task DIR` 核验逐镜原件和字幕来源。默认输出干净母版、封面与字幕成片。下方标题模式还输出透明标题层。[字幕](LANGUAGE.md)按原稿校验，显示时去掉标点。**任何输出都禁止水印、常驻署名、Logo 和“AI 生成”标签**：`credit` 等叠字字段与 AI 标签文案会报 `WATERMARK_FORBIDDEN`，详见[无水印规则](WATERMARK.md)。
 
 ## 适用范围
 

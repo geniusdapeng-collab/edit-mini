@@ -84,4 +84,4 @@ SQLite 位于系统用户主目录下的 `.workloom/edit-mini/ledger.sqlite`。�
 node "$MINI/post.mjs" "$DIR/post.json" "$DIR/master"
 ```
 
-可选 `bgm` 为已获准音乐的本地绝对路径。封面取自干净母版的零基帧。开头 1.4 秒标题叠在动态画面上，保留原声与总时长。下方布局额外生成透明 PNG。检查 `final.mp4`、`cover.png` 和字幕同步后再交付。工具不向社交平台发送内容。
+可选 `bgm` 为已获准音乐的本地绝对路径。封面取自干净母版的零基帧。开头 1.4 秒标题叠在动态画面上，保留原声与总时长。下方布局额外生成透明 PNG。检查 `final.mp4`、`cover.png` 和字幕同步后再交付。工具不向社交平台发送内容。成片、封面和透明标题层禁止任何水印、常驻署名或“AI 生成”标签；`credit` 等叠字段会让 `post.mjs` 报 `WATERMARK_FORBIDDEN`，素材署名请写到报告或发布说明，详见[无水印规则](WATERMARK.md)。

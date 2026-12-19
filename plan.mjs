@@ -217,7 +217,7 @@ export function expand(shot, style, actor, portraitIds, raw={}, technique='') {
     director_instruction:c.purpose, constraint:'9:16画幅，480p分辨率，24fps，MP4格式',
     baseline:style, scene:setting(options,c), lighting:c.lighting, camera_movement:c.camera,
     character:subject, action:c.action, portraits:present?portraitIds:'NONE', dialogue:dialogueFor(c),
-    negative:'无文字无字幕无商标，避免肢体或器物变形，不加镜外配乐，不添加额外对白。',
+    negative:'无文字无字幕无商标、无水印、无AI生成标识，避免肢体或器物变形，不加镜外配乐，不添加额外对白。',
     consistency:present?'保持参考图同一人的脸型、发型、衣着和配饰，忽略照相背景':'保持主体外形、物体数量和空间朝向稳定',
     composition:c.framing, color_palette:'自然白平衡，保留食物和实物本色，温润低饱和',
     depth_of_field:'焦点锁在主要动作，背景有层次，避免反复拉焦',
