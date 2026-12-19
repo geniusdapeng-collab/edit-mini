@@ -1,0 +1,42 @@
+{
+  "intent": "来南昌玩，跟我一起冲！",
+  "style": "清晨有朝气的城市旅行短片，行动感、真实街头光",
+  "seconds": 24,
+  "language": "zh",
+  "location": "南昌",
+  "motion": {
+    "version": 2,
+    "genre": "travel",
+    "intensity": "bold"
+  },
+  "beats": [
+    {
+      "subject": "南昌街口",
+      "cast": false,
+      "scene": "清晨街口",
+      "action": "晨光掠过街口，车流和笑声向前涌动",
+      "line": "跟我来，一起冲进南昌的早晨！"
+    },
+    {
+      "subject": "南昌拌粉",
+      "cast": false,
+      "scene": "街边木桌",
+      "action": "筷子挑起油亮的米粉，热气在碗边打转",
+      "line": "先嗦一口拌粉，再喝一勺热汤！"
+    },
+    {
+      "subject": "滕王阁",
+      "cast": false,
+      "scene": "滕王阁外立面",
+      "action": "飞檐翘角在阳光下闪亮，云影移过屋脊",
+      "line": "现在登滕王阁，把一城风光尽收眼底！"
+    },
+    {
+      "subject": "赣江江面",
+      "cast": false,
+      "scene": "滕王阁上看赣江日落",
+      "action": "江面波光铺开，白鹭飞向远方",
+      "line": "别宅了，来南昌，把江风装进口袋！"
+    }
+  ]
+}

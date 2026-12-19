@@ -1,4 +1,6 @@
 import { planMotion } from './motion.mjs'
+import { planAdvancedMotion } from './advanced-motion.mjs'
+import { evaluateYouth, YOUTH_STANDARD } from './youth.mjs'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -124,7 +126,7 @@ function allocate(shots, seconds, language) {
 // merge a user object into an Edit contract or a provider request.
 const motionKeys=['director_instruction','composition','camera_movement','action','depth_of_field','timeline','pacing','transition']
 function applyMotion(brief,shots,options) {
-  const planned=planMotion(brief,shots)
+  const planned=brief.motion?.version===2 ? planAdvancedMotion(brief,shots) : planMotion(brief,shots)
   requireThat(planned.shots.length===shots.length,'MOTION_STALE shot count')
   for(const [i,s] of shots.entries()) {
     const motion=planned.shots[i], f=motion.fields
@@ -185,6 +187,7 @@ export function plan(brief) {
     cursor+=s.seconds
   }
   const motion=own(brief,'motion') ? applyMotion(brief,shots,options) : null
+  const youth=motion?.schema==='edit-mini/motion-v2' ? evaluateYouth(brief,shots,motion) : null
   for(const s of shots) {
     const c=s.card
     s.prompt=[style,c.purpose,c.subject,setting(options,c),c.action,c.props,c.framing,c.camera,c.lighting,
@@ -194,7 +197,8 @@ export function plan(brief) {
   const quoteFen=cursor*30
   const budget={quoteFen,withinDefaultProjectCap:quoteFen<=1000,
     ...(quoteFen>1000?{reason:'Preview only. Exceeds the 1000 fen project limit.'}:{})}
-  return {ready:true,...options,seconds:cursor,budget,shots,...(motion?{motion}:{})}
+  return {ready:true,...options,seconds:cursor,budget,shots,...(motion?{motion}:{}),
+    ...(youth ? {creativeStandard:YOUTH_STANDARD.schema,youth} : {})}
 }
 
 export const dialogueFor = card => card.line

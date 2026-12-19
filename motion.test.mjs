@@ -147,7 +147,7 @@ test('English subject travel, camera direction and cuts are tracked separately',
 })
 
 test('invalid shapes, keys, special characters and unbounded windows are rejected',()=>{
-  for(const config of [null,[],{version:2},{extra:1},{intensity:'max'},{genre:'unknown'},{shots:null},
+  for(const config of [null,[],{version:3},{extra:1},{intensity:'max'},{genre:'unknown'},{shots:null},
     {shots:{S02:{}}},{shots:{S00:{}}},{shots:{S1:{}}},JSON.parse('{"__proto__":{}}')])
     assert.throws(()=>validateMotion(config,1),/MOTION_INVALID/)
   for(const o of [null,{motion:true},{mode:'fly'},{direction:'around'},{locked:1},{view:'unseen'},{match:'x'},

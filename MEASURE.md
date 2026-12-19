@@ -2,6 +2,8 @@
 
 复盘供剪辑和摄影审核者定位需要重看的镜头。先读每镜的 `status`、`reasons` 和分段结果，再回看这些帧附近的原声与动作，最后连播切点两侧。没有任何结果会触发付费、重拍、裁片或改变原有结算。
 
+启用[高级酷炫运镜 v2](ADVANCED-MOTION.md)时，每镜的 `motion_id`、轨迹、装置和 QC 门限以候选及计划为准，`motion-report` 会保留 `motion_id` 供查找。v2 在测量入口使用兼容值 `mode:"custom"`、`direction:"unknown"`，所以二维光流代理通常只给 `UNVERIFIED`；它不能证明螺旋、FPV、阵列或虚拟制片的 3D 轨迹已达标。不要把 `UNVERIFIED` 当成通过，也不要用本工具替代逐镜目视审阅。
+
 ## 运行与输入
 
 正式项目从 Mini 的项目复盘入口核对原账、原计划和逐镜摘要。下层 [measure-motion.py](measure-motion.py) 只做离线画面分析，不接触凭据、审核表、数据库和网络。单独调用它无法证明给定素材已经获准、结算或通过审核。

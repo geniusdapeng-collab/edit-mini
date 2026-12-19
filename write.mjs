@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { aliases, fields, required, plan, projectOptions, requireThat as check } from './plan.mjs'
 import { validateMotion } from './motion.mjs'
+import { youthWritingGuide } from './youth.mjs'
 
 const own = Object.hasOwn
 const record = v => v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype
@@ -66,7 +67,10 @@ function rules(b) {
       '每镜最多45秒，无台词至少3秒。' + (language==='en'
         ? 'line 用英语，每秒约 2.5 个英语单词，另留 0.65 秒停顿。'
         : 'line 用普通话，每秒约 4.2 字，另留 0.65 秒停顿。'),
-    ...(own(b,'motion') ? ['已启用全片摄影规划。purpose 写观众会看见什么变化。action 只写主体动作。没有指定机位或构图时省略 camera 或 framing，保留明确指定的摄影约束。'] : []),
+    ...(own(b,'motion') ? [b.motion?.version===2
+      ? '已启用高级运镜 v2。系统会从 31 项高级运镜库自动选每镜最匹配的方案，且至少 30% 镜头必须是高能酷炫运镜。purpose 写观众会看见什么变化，action 只写主体动作。不要填写 camera；省略 camera 和 framing，除非确有必须保留的构图。'
+      : '已启用全片摄影规划。purpose 写观众会看见什么变化。action 只写主体动作。没有指定机位或构图时省略 camera 或 framing，保留明确指定的摄影约束。'] : []),
+    youthWritingGuide(),
     JSON.stringify(b)
   ].join('\n')
   return { prompt, actor, lines }
@@ -174,7 +178,9 @@ export async function write(brief, { response, fix, local, modelResponse=false }
     check(!lines || c.line === null || (lines.includes(c.line) && c.line.trim() === c.line), id(i) + ' unapproved line')
   }
   if(brief.motion && (local!==undefined || modelResponse)) for(const [i,c] of beats.entries()) {
-    const suggested=['camera','framing','purpose'].filter(k=>own(c,k))
+    const advanced=brief.motion.version===2
+    if(advanced) delete c.camera
+    const suggested=(advanced?['framing','purpose']:['camera','framing','purpose']).filter(k=>own(c,k))
     if(!suggested.length) continue
     brief.motion.shots??={}
     const options=brief.motion.shots[id(i)]??={}

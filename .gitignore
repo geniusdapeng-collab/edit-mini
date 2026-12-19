@@ -14,6 +14,7 @@ node_modules/
 *.log
 *.json
 !example.json
+!example-advanced.json
 private/
 runs/
 shots/
