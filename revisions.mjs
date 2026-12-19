@@ -7,8 +7,9 @@ import { randomUUID } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { aliases, fields, fingerprint, normalize, plan, requireThat as check, sha } from './plan.mjs'
 import { decode } from './write.mjs'
+import { PROJECT_LIMIT, TASK_LIMIT } from './budget.mjs'
 
-export const currentEdit='900d92fe78cfae2ec942930b4c737f434d34c0c8'
+export const currentEdit='747720ca4c3088cad52bd206296adb583d466aea'
 const hex = value => typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
 const plain = value => value && typeof value==='object' && Object.getPrototypeOf(value)===Object.prototype
 const pad = n => String(n).padStart(8,'0')+'.json'
@@ -18,8 +19,8 @@ const present = file => Boolean(lstatSync(file,{throwIfNoEntry:false}))
 export function checkBudget(owner) {
   const {capFen,imageCapFen=0,otherFen,taskCapFen,expiresAt}=owner
   check([capFen,imageCapFen,otherFen,taskCapFen].every(Number.isSafeInteger) &&
-    capFen>0 && capFen<=1000 && otherFen>=0 && imageCapFen>=0 &&
-    capFen+imageCapFen+otherFen<=taskCapFen && taskCapFen<=3000,'Invalid task budget')
+    capFen>0 && capFen<=PROJECT_LIMIT && otherFen>=0 && imageCapFen>=0 &&
+    capFen+imageCapFen+otherFen<=taskCapFen && taskCapFen<=TASK_LIMIT,'Invalid task budget')
   return {capFen,imageCapFen,otherFen,taskCapFen,expiresAt}
 }
 

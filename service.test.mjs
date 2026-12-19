@@ -58,8 +58,8 @@ test('reviewed intent, cast, lines and submission cap remain enforced outside wr
   assert.throws(()=>validateRoute(route,{...brief,intent:'其他'}),/route/)
   assert.equal(plan({...brief,cast:[false,true]}).ready,false)
   assert.equal(plan({...brief,approvedLines:[]}).ready,false)
-  assert.equal(plan({...brief,seconds:33}).budget.withinDefaultProjectCap,true)
-  assert.equal(plan({...brief,seconds:34}).budget.withinDefaultProjectCap,false)
+  assert.equal(plan({...brief,seconds:66}).budget.withinDefaultProjectCap,true)
+  assert.equal(plan({...brief,seconds:67}).budget.withinDefaultProjectCap,false)
 })
 
 test('ledger loss with a durable reservation cannot trigger a second POST',async t=>{

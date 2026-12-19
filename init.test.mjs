@@ -42,7 +42,7 @@ test('no authority or conflicting identity, intent, amount or expiry never initi
   const {owner,options} = setup(t)
   assert.throws(()=>init({...options,authority:null}),/Usage/)
   for (const fields of [{uid:-1},{projectId:'../bad'},{authority:' '},{intent:'different'},{capFen:'420'},
-    {capFen:419},{capFen:1001},{taskCapFen:420},{taskCapFen:420,otherFen:1},
+    {capFen:419},{capFen:2001},{taskCapFen:420},{taskCapFen:420,otherFen:1},
     {taskCapFen:420,otherFen:0,expiresAt:'1970-01-01T00:00:00.000Z'}]) {
     save(options.authority,{...owner,...fields})
     assert.throws(()=>init(options),/mismatch|budget|expired/)
@@ -69,7 +69,7 @@ test('refuses public authority files, links, insecure output directories and dup
 
 test('respects intent, shot, casting, model and product constraints before native planning', t=>{
   const {options} = setup(t)
-  for (const change of [{intent:''},{beats:[]},{seconds:34},{cast:[true,false]},
+  for (const change of [{intent:''},{beats:[]},{seconds:67},{cast:[true,false]},
     {character:null},{product:'../p'},{videoModelId:'alternate'},{facts:['商品信息']},{product:'tea',approvedLines:[sample.beats[1].line]}]) {
     save(options.brief,{...sample,intent,...change})
     assert.throws(()=>init(options),/intent|beats|budget|shots|ID|Unsupported|evidence/)

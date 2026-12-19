@@ -1,6 +1,7 @@
 import { planMotion } from './motion.mjs'
 import { planAdvancedMotion } from './advanced-motion.mjs'
 import { evaluateYouth, YOUTH_STANDARD } from './youth.mjs'
+import { PROJECT_LIMIT } from './budget.mjs'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -195,8 +196,8 @@ export function plan(brief) {
       c.line ? (options.language==='en'?'英语':'')+(c.cast?'同期口播':'画外旁白')+'「'+c.line+'」':'无人声',c.sound].join('。')
   }
   const quoteFen=cursor*30
-  const budget={quoteFen,withinDefaultProjectCap:quoteFen<=1000,
-    ...(quoteFen>1000?{reason:'Preview only. Exceeds the 1000 fen project limit.'}:{})}
+  const budget={quoteFen,withinDefaultProjectCap:quoteFen<=PROJECT_LIMIT,
+    ...(quoteFen>PROJECT_LIMIT?{reason:`Preview only. Exceeds the ${PROJECT_LIMIT} fen project limit.`}:{})}
   return {ready:true,...options,seconds:cursor,budget,shots,...(motion?{motion}:{}),
     ...(youth ? {creativeStandard:YOUTH_STANDARD.schema,youth} : {})}
 }

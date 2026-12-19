@@ -3,11 +3,9 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { userInfo } from 'node:os'
 import { createPublicKey, verify } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
+import { PROJECT_LIMIT, TASK_LIMIT, ROLLING_LIMIT } from './budget.mjs'
 
 const DAY = 86_400_000
-const PROJECT_LIMIT = 1000
-const TASK_LIMIT = 3000
-const ROLLING_LIMIT = 20000
 const APPLICATION_ID = 0x454d4c31 // EML1
 export const ledgerPath = () => join(userInfo().homedir, '.workloom', 'edit-mini', 'ledger.sqlite')
 
@@ -113,6 +111,40 @@ const upgrade = `
   PRAGMA user_version = 2;
 `
 
+// v3 raises the per-project video sub-cap from 10 yuan to 20 yuan (the task
+// total stays 30 yuan). SQLite cannot alter CHECK constraints in place, so the
+// two constrained tables are rebuilt inside one transaction while foreign-key
+// enforcement is disabled by the constructor. Existing charges, task IDs,
+// dispatch proofs and balance_retry rows must survive the copy unchanged.
+const upgradeLimits = `
+  CREATE TABLE projects_cap_v3 (
+    project TEXT PRIMARY KEY, digest TEXT NOT NULL,
+    capFen INTEGER NOT NULL CHECK(capFen BETWEEN 1 AND ${PROJECT_LIMIT}),
+    taskCapFen INTEGER NOT NULL CHECK(taskCapFen BETWEEN 1 AND ${TASK_LIMIT}),
+    otherFen INTEGER NOT NULL CHECK(otherFen BETWEEN 0 AND taskCapFen),
+    expires INTEGER NOT NULL
+  ) STRICT;
+  INSERT INTO projects_cap_v3(project,digest,capFen,taskCapFen,otherFen,expires)
+    SELECT project,digest,capFen,taskCapFen,otherFen,expires FROM projects;
+  CREATE TABLE charges_cap_v3 (
+    project TEXT NOT NULL REFERENCES projects(project), shot TEXT NOT NULL,
+    payloadHash TEXT NOT NULL, quote INTEGER NOT NULL CHECK(quote BETWEEN 1 AND ${PROJECT_LIMIT}),
+    taskId TEXT UNIQUE, actual INTEGER CHECK(actual BETWEEN 1 AND quote),
+    sha256 TEXT, settled INTEGER,
+    PRIMARY KEY(project, shot),
+    CHECK((actual IS NULL AND sha256 IS NULL AND settled IS NULL) OR
+      (actual IS NOT NULL AND sha256 IS NOT NULL AND settled IS NOT NULL AND taskId IS NOT NULL))
+  ) STRICT;
+  INSERT INTO charges_cap_v3(project,shot,payloadHash,quote,taskId,actual,sha256,settled)
+    SELECT project,shot,payloadHash,quote,taskId,actual,sha256,settled FROM charges;
+  DROP TABLE charges;
+  DROP TABLE projects;
+  ALTER TABLE projects_cap_v3 RENAME TO projects;
+  ALTER TABLE charges_cap_v3 RENAME TO charges;
+  CREATE INDEX settlement_time ON charges(settled);
+  PRAGMA user_version = 3;
+`
+
 function verificationKey(publicKey) {
   check(typeof publicKey === 'string' && /^[a-f0-9]{88}$/.test(publicKey), 'Invalid dispatch public key')
   const key = createPublicKey({ key: Buffer.from(publicKey, 'hex'), format: 'der', type: 'spki' })
@@ -172,19 +204,30 @@ export class Ledger {
       this.#db.exec('PRAGMA trusted_schema=OFF; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON')
       const initialize = () => {
         const { application_id } = this.#db.prepare('PRAGMA application_id').get()
-        const { user_version } = this.#db.prepare('PRAGMA user_version').get()
+        let { user_version } = this.#db.prepare('PRAGMA user_version').get()
         if (!readOnly && !application_id && !user_version && !this.#db.prepare('SELECT 1 FROM sqlite_schema LIMIT 1').get()) {
           this.#db.exec(schema)
+          user_version = 1
         } else {
-          check(application_id === APPLICATION_ID && [1, 2].includes(user_version), 'Unexpected ledger database')
+          check(application_id === APPLICATION_ID && [1, 2, 3].includes(user_version), 'Unexpected ledger database')
           this.#db.prepare('SELECT * FROM projects JOIN charges USING(project) LIMIT 0').get()
         }
         this.#legacy = readOnly && user_version === 1
-        if (!readOnly && user_version !== 2) this.#db.exec(upgrade)
+        if (!readOnly) {
+          if (user_version === 1) this.#db.exec(upgrade)
+          if (user_version < 3) this.#db.exec(upgradeLimits)
+        }
         if (!this.#legacy) this.#db.prepare('SELECT project,shot,started,authorizationHash,publicKey FROM dispatch LIMIT 0').get()
       }
       if (readOnly) initialize()
-      else this.#write(initialize)
+      else {
+        // Required for the v3 table rebuild: SQLite ignores foreign_keys changes
+        // inside a transaction, so switch it off before #write starts one.
+        this.#db.exec('PRAGMA foreign_keys=OFF')
+        try { this.#write(initialize) }
+        finally { this.#db.exec('PRAGMA foreign_keys=ON') }
+        check(this.#db.prepare('PRAGMA foreign_key_check').all().length === 0, 'Ledger foreign key check failed')
+      }
     } catch (error) {
       this.close()
       throw error

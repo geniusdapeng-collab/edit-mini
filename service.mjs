@@ -11,6 +11,7 @@ import { processShot, recoverDispatch, dispatchStatus, productionStats } from '.
 import { withTaskLock, assertUnlocked, currentDraft, checkBudget, revisionInput, lastProgress, progress, readLocal,
   appendRevision, compareReview, reviewPath, safeError, preparationStats } from './revisions.mjs'
 import { YOUTH_STANDARD } from './youth.mjs'
+import { TASK_LIMIT } from './budget.mjs'
 export { processShot }
 
 export async function qualify(ctx) {
@@ -24,7 +25,7 @@ export async function qualify(ctx) {
   const sum=wires.reduce((n,w)=>n+w.row.durationSec*30,0)
   check([capFen,otherFen,taskCapFen].every(Number.isSafeInteger) && otherFen>=0 &&
     sum<=capFen && capFen<=happyWanProjectCapFen(process.env.HAPPYWAN_PROJECT_CAP_CNY) &&
-    capFen+otherFen<=taskCapFen && taskCapFen<=3000,'task or project budget')
+    capFen+otherFen<=taskCapFen && taskCapFen<=TASK_LIMIT,'task or project budget')
   for(const name of ['VIDEO_DAILY_CAP_CNY','VIDEO_MONTHLY_CAP_CNY']) {
     check(!process.env[name] || process.env[name]==='0','external account cap needs shared accounting')
   }
