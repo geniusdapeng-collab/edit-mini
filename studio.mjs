@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { isDeepStrictEqual } from 'node:util'
 import { pathToFileURL } from 'node:url'
 import { plan, expand, requireThat as check, sha, fingerprint } from './plan.mjs'
+import { assertYouthPlan, verifyYouthReview, YOUTH_STANDARD } from './youth.mjs'
 
 import { currentEdit, currentDraft, immutable, privateDir, progress, readLocal, reviewPath } from './revisions.mjs'
 export { immutable, privateDir }
@@ -103,6 +104,7 @@ export async function prepare(dir,init=false) {
   privateDir(workDir)
   process.env.HR_WORK_DIR=join(dir,'studio')
   const result=plan(raw)
+  if(result.youth) assertYouthPlan(result.youth)
   const cache=join(dir,'shots')
   mkdirSync(cache,{mode:0o700,recursive:true})
   privateDir(cache)
@@ -134,7 +136,7 @@ export async function prepare(dir,init=false) {
     check(editRevision===currentEdit,'MOTION_STALE Edit revision')
     const {enrichMotion}=await import('./motion-edit.mjs')
     photography=reviewData(await enrichMotion(raw,result.shots,revision))
-    check(photography?.schema==='edit-mini/motion-edit-v1' && photography.shots.length===result.shots.length &&
+    check(['edit-mini/motion-edit-v1','edit-mini/motion-edit-v2'].includes(photography?.schema) && photography.shots.length===result.shots.length &&
       photography.shots.every((item,i)=>item.shotId===result.shots[i].id && typeof item.instruction==='string'),
       'MOTION_STALE technique order')
   }
@@ -204,7 +206,9 @@ export async function prepare(dir,init=false) {
   const candidate=reviewData({schema:'edit-mini/review-v1',projectId,intent:route.input.intent,brief:config,style:raw.style,
     ...(editRevision?{editRevision,draftRevision:draft.revision,draftHash:draft.previous,language:raw.language??'zh'}:{}),
     ...(pin?{sceneArchiveSha256:pin.sha256}:{}),
-    ...(motion?{motion}:{}),facts,productAppearance:product?.specs?.appearance,persona:person?.tone,promptsSha256,summary,shots:wires.map(w=>w.view)})
+    ...(motion?{motion}:{}),
+    ...(result.youth?{creativeStandard:YOUTH_STANDARD.schema,youth:result.youth}:{}),
+    facts,productAppearance:product?.specs?.appearance,persona:person?.tone,promptsSha256,summary,shots:wires.map(w=>w.view)})
   const digest=fingerprint(candidate)
   const source={projectId,...(pin?{sceneArchiveSha256:pin.sha256}:{}),sourceStageRunId:'g6-'+projectId,promptsSha256,shots:wires.map(w=>w.row)}
   return {dir,projectId,owner,scope,candidate,digest,source,gate,quality,wires,draft,pin}
@@ -243,6 +247,7 @@ export async function approve(ctx) {
   check(Array.isArray(approval.shots) && approval.shots.length===source.shots.length && approval.shots.every((s,i)=>
     s.shotId===source.shots[i].shotId && s.payloadHash===candidate.shots[i].payloadHash),'review scope mismatch')
   if(candidate.motion) verifyMotionReview(candidate,approval)
+  if(candidate.youth) verifyYouthReview(candidate,approval)
   const report=await gate.evaluatePromptPackage({...quality,reviewer:{model:approval.reviewer,
     async review({contract}) { return approval.shots.find(s=>s.shotId===contract.shotId) }}})
   const revision=ctx.draft?.revision??0

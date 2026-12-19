@@ -1,5 +1,7 @@
 # 审稿前的 Edit 摄影建议
 
+**v2 高级运镜**：`"motion":{"version":2}` 会由 [`advanced-motion.mjs`](advanced-motion.mjs) 从 31 条库确定性选型，`enrichMotion` 返回 `edit-mini/motion-edit-v2` 并保留原生提示编译门槛；它不调用下面这套只识别单轴机位的旧技法路由。v2 的审阅看每镜 `motion.motion_id`、`trajectory`、`continuity`、`control`、`fallback`、`qc` 和 `youth`，不复用旧路由的 `technique.instruction`。本页其余内容仍适用于 v1。
+
 在新简报顶层写入 `"motion": {}` 即可启用[全片运镜规划](MOTION-PLAN.md)。本地 `plan` 预览先确定机位、构图和时窗。正式准备审稿时，Mini 从已核验的 Edit 检出中读取景别、片型、节奏规则和摄影技法。这个阶段只读，不调用模型、写项目或发起生成。旧稿不启用此流程。
 
 ## 审稿时看哪里

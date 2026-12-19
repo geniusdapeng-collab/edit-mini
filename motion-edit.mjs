@@ -175,6 +175,17 @@ export async function enrichMotion(brief,shots,editRevision) {
   const planned=plan(brief)
   check(planned.ready && planned.shots.every(s=>s.motion) && isDeepStrictEqual(planned.shots,shots),'MOTION_EDIT_STALE_PLAN')
   shots=planned.shots
+  // Version 2 is already a deterministic, prompt-level camera plan from the
+  // advanced library. Do not pass its invented device vocabulary to the
+  // legacy single-axis skill router; keep the same immutable review boundary.
+  if(planned.motion.schema==='edit-mini/motion-v2') return {
+    schema:'edit-mini/motion-edit-v2',editRevision,motionDigest:planned.motion.digest,
+    library:planned.motion.library,policy:planned.motion.policy,
+    creativeStandard:planned.creativeStandard,
+    scenePolicy:{status:'not_applicable',reason:'Advanced-motion-v2 prompt controls; no legacy scene policy tag needed.'},
+    shots:shots.map(s=>({shotId:s.id,motion_id:s.motion.motion_id,name:s.motion.name,cool:s.motion.cool,
+      instruction:'',reason:s.motion.reason}))
+  }
   const {load,verifyCheckout}=await import('./studio.mjs')
   check(verifyCheckout()===editRevision,'MOTION_EDIT_CHECKOUT_MISMATCH')
   const studio=name=>load('packages/video-studio/src/'+name)

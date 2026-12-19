@@ -1,4 +1,6 @@
 // Pure, versioned planning over normalized, timed cards. No model, clock or file access.
+// Version 1 remains the compatibility planner; version 2 delegates to the advanced library.
+import { validateAdvancedMotion } from './advanced-motion.mjs'
 const fps = 24
 const own = Object.hasOwn
 const record = v => v && typeof v === 'object' && Object.getPrototypeOf(v) === Object.prototype
@@ -25,6 +27,7 @@ function text(value,where) {
     where,'expected a short plain description')
 }
 export function validateMotion(config,count) {
+  if (record(config) && config.version === 2) return validateAdvancedMotion(config,count)
   shape(config,['version','genre','intensity','shots'],'motion')
   choice(config,'version',[1],'motion')
   choice(config,'genre',['auto','travel','portrait','product','action'],'motion')

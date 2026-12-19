@@ -10,6 +10,7 @@ import { Ledger, ledgerPath } from './ledger.mjs'
 import { processShot, recoverDispatch, dispatchStatus, productionStats } from './dispatch.mjs'
 import { withTaskLock, assertUnlocked, currentDraft, checkBudget, revisionInput, lastProgress, progress, readLocal,
   appendRevision, compareReview, reviewPath, safeError, preparationStats } from './revisions.mjs'
+import { YOUTH_STANDARD } from './youth.mjs'
 export { processShot }
 
 export async function qualify(ctx) {
@@ -257,6 +258,8 @@ export function reviewForm({candidate,digest,gate}) {
   return {
     digest,reviewer:null,
     ...Object.fromEntries(sections.map(k=>[k,{pass:null,reason:''}])),
+    ...(candidate.youth?{youth:{standard:candidate.youth.standard,score:candidate.youth.score,
+      pass:null,evidence:'',reason:'',question:YOUTH_STANDARD.reviewQuestion}}:{}),
     questions:gate.SEMANTIC_QUALITY_QUESTION,
     shots:candidate.shots.map(({shotId,payloadHash,motion},i)=>({
       shotId,payloadHash,

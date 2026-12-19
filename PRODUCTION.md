@@ -29,6 +29,7 @@ pnpm -C packages/industry-contract build
 - `digest` 必须匹配当前候选，`reviewer` 写明实际审阅人或系统。`facts`、`theme`、`requirements`、`continuity`、`delivery` 分别评价证据、主题、需求、连续性与交付，每项包含 `pass` 布尔值和至少六个字符的实际理由 `reason`。
 - `shots` 保持原序，保留 `shotId` 和 `payloadHash`。每镜的五个 `checks` 分别核对主体动作、场景道具、相机可行性、光色构图、叙事目的。按 `questions` 选择 `field`，`evidence` 引用本镜该字段原文，`pass` 根据核查结论填写。通过项不要附带失败或修复字段。
 - 启用[整片摄影](MOTION.md)时，每镜另填 `motion` 的判断、时间轴原文和接镜理由。核对起落幅、技法来源、实际视角及前后切点。
+- 启用[高级酷炫运镜 v2](ADVANCED-MOTION.md)时，候选的 `motion.schema` 为 `edit-mini/motion-v2`，每镜多出 `motion_id`、轨迹、速度、镜头装置、连续性、生成控制、回退与 QC 门限。`motion-edit-v2` 是确定性的摄影审阅记录；原生提示编译仍照常执行。每镜仍需引用时间轴原文，另在 `youth` 块填写[年轻力标准](YOUTH.md)的 `pass`、具体 `evidence` 与 `reason`。缺项或否决会由 `studio.approve` 阻止冻结 G7。
 - `commonSense` 记录物理常识观察，包括 `field`、原文 `evidence`、具体预期 `expectation` 和 `verdict`。可选 `plausible`、`conflict`、`uncertain`。有冲突时注明需要怎样修正。未解决的疑问应保留，不得机械填为通过。
 
 在获授权的服务环境中设置 `HAPPYWAN_WORKSPACE_ID`、独立的 `PII_SALT`，以及实际授权的项目上限 `HAPPYWAN_PROJECT_CAP_CNY`。仅需供应商连接时，由受信任的子进程临时注入北京服务的 `DASHSCOPE_API_KEY`。不向写作、Git、音视频工具传递密钥。

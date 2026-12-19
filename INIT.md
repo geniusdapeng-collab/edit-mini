@@ -2,6 +2,8 @@
 
 `init.mjs` 接收一份分镜稿和操作者已有的授权文件，在 Edit 里调用 `edit.video.workflow.plan`。它会核对原话、时长、预算、商品证据和选角。随后运行 `service.mjs prepare`，得到逐镜待审稿。这两步都不发单，不创建审批意见，不发外部消息。
 
+新项目在简报中写 `"motion":{"version":2,"genre":"travel","intensity":"bold"}`：`plan` 自动从 31 条[高级酷炫运镜](ADVANCED-MOTION.md)库选型并强制执行至少30%酷炫镜头；`prepare` 还要求通过[年轻力标准](YOUTH.md)。`version:1` 的旧稿与无 `motion` 的旧稿不变。
+
 ## 先试无人茶杯短片
 
 在 Mini 仓库根目录执行。把 `EDIT_ROOT` 指向已安装锁定依赖、工作树干净、提交与 [studio.mjs](./studio.mjs) 的 `revisions` 中任一项一致的 WorkLoom Video Edit 检出。用独立的 Node 24 运行，确保它可以加载 Edit 的原生依赖。

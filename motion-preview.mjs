@@ -11,8 +11,10 @@ export function compareMotion(brief) {
   const variants=['calm','balanced','bold'].map(intensity=>{
     const {motion,shots}=plan({...brief,motion:{...brief.motion,intensity}})
     return {intensity,digest:motion.digest,cost:motion.cost,
+      ...(motion.policy?{policy:motion.policy}:{}),
       shots:shots.map(({id,seconds,motion:m})=>({
         id,seconds,mode:m.mode,direction:m.direction,peak:m.peak,locked:m.locked,
+        ...(m.motion_id?{motion_id:m.motion_id,name:m.name,cool:m.cool}:{}),
         camera:m.fields.camera_movement,focus:m.fields.depth_of_field,timeline:m.fields.timeline,
         incoming:m.incoming,risks:m.risks,sources:m.sources,reason:m.reason,fallback:m.fallback
       }))}
