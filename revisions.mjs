@@ -9,7 +9,7 @@ import { aliases, fields, fingerprint, normalize, plan, requireThat as check, sh
 import { decode } from './write.mjs'
 import { PROJECT_LIMIT, TASK_LIMIT } from './budget.mjs'
 
-export const currentEdit='2e6de55baf2aea281847b98a396f3d87fb40b408'
+export const currentEdit='6cce10d518155b2d1a111544b4d93a33f27826e6'
 const hex = value => typeof value==='string' && /^[a-f0-9]{64}$/.test(value)
 const plain = value => value && typeof value==='object' && Object.getPrototypeOf(value)===Object.prototype
 const pad = n => String(n).padStart(8,'0')+'.json'
